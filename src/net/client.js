@@ -1,6 +1,7 @@
 // Racing friends: a thin line to the relay (a small server that only passes messages on
 // between the couriers of one room and keeps the room's list).
-export const RELAY = "wss://overloaded-relay.levisager.workers.dev";
+const local = import.meta.env.DEV ? new URLSearchParams(location.search).get("relay") : null;   // development: a relay on this computer
+export const RELAY = local || "wss://overloaded-relay.levisager.workers.dev";
 export const NET_VERSION = 1;
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 export const randomCode = () => Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
@@ -15,7 +16,7 @@ export function createNet(h) {
     room: null,
     get on() { return !!ws && ws.readyState === 1; },
     create() { open(randomCode(), true); },
-    join(code) { open(String(code).toUpperCase(), false); },
+    join(code) { code = String(code).toUpperCase(); if (new RegExp(`^[${LETTERS}]{4}$`).test(code)) open(code, false); else h.onRoom(null, "none"); },
     leave() { closing = true; try { ws?.close(1000); } catch { /* gone already */ } ws = null; net.room = null; },
     send(m) { if (net.on) try { ws.send(JSON.stringify(m)); } catch { /* dropped */ } },
     setRoute(id) { net.send({ t: "route", id }); },

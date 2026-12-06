@@ -30,7 +30,7 @@ export function createHud(app) {
     n.wind = el(".wind.hide", { html: ICON.wind.repeat(3) });
     n.racers = el(".racers");
     n.hint = el(".hint.hide");
-    root.append(n.speed, el(".progress", null, n.progressBar), el(".hud-top", null, n.plate, n.clock, n.pause), n.wind, n.racers, n.sign, n.toasts, n.level, n.hint, n.countdown);
+    root.append(n.speed, el(".progress", null, n.progressBar), el(".hud-top", null, n.plate, el(".mid", null, n.clock), n.pause), n.wind, n.racers, n.sign, n.toasts, n.level, n.hint, n.countdown);
     // touch controls (only shown once a finger touches the screen, or on phones)
     const lefty = save.data.settings.lefty;
     touchRoot.className = lefty ? "lefty" : "";

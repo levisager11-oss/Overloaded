@@ -5,6 +5,7 @@ import "@fontsource/baloo-2/latin-600.css";
 import "@fontsource/baloo-2/latin-700.css";
 import "@fontsource/baloo-2/latin-800.css";
 import "./ui/ui.css";
+import { Vector3 } from "three";
 import { createEngine, createMaterials } from "./render/engine.js";
 import { createWorld } from "./render/world.js";
 import { createRider } from "./render/rider.js";
@@ -15,6 +16,7 @@ import { PARCELS, PARCEL_IDS, SILLY } from "./data/parcels.js";
 import { BIKE_IDS } from "./data/bikes.js";
 import { worldAt } from "./sim/track.js";
 import { finish as finishRun } from "./sim/run.js";
+import { placeBike } from "./sim/bike.js";
 import { save, bookRide, sillyNow, allGold, medalOf, routeOpen } from "./game/save.js";
 import { toki } from "./game/toki.js";
 import { audio } from "./game/audio.js";
@@ -503,9 +505,10 @@ const net = createNet({
     document.querySelector("#hud .clock")?.classList.remove("hide");
   },
   onResults(list) { if (G.race) G.race.results = list; },
-  onGone(id) { G.ses?.dropRemote(id); G.race?.others.delete(id); },
+  onGone(id) { G.ses?.dropRemote(id); G.race?.others.get(id)?.tag?.remove(); G.race?.others.delete(id); },
 });
 app.net = net;
+const _tag = new Vector3();
 function raceFrame(dt, now, v) {
   const ses = G.ses, race = G.race, b = ses.run.bike, st = ses.run.stack;
   // tell the others where this courier is, 15 times a second
@@ -528,6 +531,16 @@ function raceFrame(dt, now, v) {
         ses.shove(right > 0 ? -1 : 1, ahead > 0.25 ? 1.15 : 0.9);
       }
     }
+  }
+  // a name over every other courier
+  for (const [id, r] of ses.remotes) {
+    const o = race.others.get(id);
+    if (!o) continue;
+    o.tag ??= document.getElementById("hud").appendChild(el(".nametag", null, o.name));
+    _tag.set(r.x, (r.to.y || 0) + 2.6 + r.fake.H, r.z).project(eng.camera);
+    const far = _tag.z > 1 || Math.abs(_tag.x) > 1.1 || Math.abs(_tag.y) > 1.1;
+    o.tag.style.display = far ? "none" : "";
+    if (!far) o.tag.style.transform = `translate(${((_tag.x * 0.5 + 0.5) * eng.w).toFixed(1)}px, ${((0.5 - _tag.y * 0.5) * eng.h).toFixed(1)}px) translate(-50%, -100%)`;
   }
   // the clock that starts when the first one is home
   if (race.ends) {
@@ -581,7 +594,7 @@ window.addEventListener("contextmenu", (e) => { if (e.target.tagName !== "INPUT"
   loading.remove();
   window.__ready = true;
   if (DEV) {
-    window.__game = { G, app, eng, save, menu, nav, hud };
+    window.__game = { G, app, eng, save, menu, nav, hud, jump: (s, d = 0) => { placeBike(G.ses.run.bike, G.track, s, d); G.ses.run.lastS = s; } };
     const go = params.get("go");
     if (go) { const [kind, routeId] = go.split(":"); ride({ kind, routeId }); }
     const scr = params.get("screen");

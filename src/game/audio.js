@@ -3,7 +3,10 @@ import { clamp } from "../util.js";
 import { save } from "./save.js";
 
 let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null, roll = null, wind = null;
-const music = { el: null, src: null, name: "", want: "" };
+// The music loops: where the loop starts in the file and how long it is (seconds). Each file
+// has a little of the loop's end before it and of its start after it, so the join is seamless.
+const LOOPS = { ride: [0.3, 99.31279], menu: [0.3, 100.00107], night: [0.3, 106.6688] };
+const music = { src: null, gain: null, name: "", want: "", files: new Map(), ticket: 0 };
 
 function boot() {
   if (ctx) return true;
@@ -55,7 +58,7 @@ const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5, 156
 
 export const audio = {
   /** Browsers only allow sound after a tap or key: call this from one. */
-  unlock() { if (boot() && ctx.state === "suspended") ctx.resume(); if (music.want && music.want !== music.name) audio.music(music.want); else if (music.el && music.el.paused && music.name) music.el.play().catch(() => {}); },
+  unlock() { if (boot() && ctx.state === "suspended" && !document.hidden) ctx.resume(); if (ctx && music.want !== music.name) audio.music(music.want); },
   volumes,
   // ---- the ride
   pick(n = 1, silly = false) { const f = NOTES[Math.min(NOTES.length - 1, n - 1)]; tone(f, 0.16, "triangle", 0.22); tone(f * 1.5, 0.2, "sine", 0.12, 0.05); noise(0.07, 1800, 0.12, 0, "bandpass", 1.2); if (silly) { tone(f * 2, 0.25, "sine", 0.1, 0.11); tone(f * 2.5, 0.3, "sine", 0.08, 0.17); } },
@@ -100,26 +103,34 @@ export const audio = {
     wind.g.gain.setTargetAtTime(on ? clamp(speed * speed * 0.045 + Math.abs(gust) * 0.12, 0, 0.2) : 0, t, 0.12);
     wind.f.frequency.setTargetAtTime(600 + speed * 900, t, 0.2);
   },
-  /** Plays /music/<name>.mp3 in a loop ("" = silence). Fades between tracks. */
+  /** Plays /music/<name>.mp3 as an endless loop ("" = silence). Fades between tracks. */
   music(name) {
     music.want = name;
     if (!ctx || name === music.name) return;
-    const old = music.el;
-    if (old) { const og = music.gain; og.gain.setTargetAtTime(0, ctx.currentTime, 0.25); setTimeout(() => { old.pause(); old.src = ""; }, 900); }
-    music.name = name; music.el = null;
-    if (!name) return;
-    const el = new Audio(`${import.meta.env.BASE_URL}music/${name}.mp3`);
-    el.loop = true; el.preload = "auto";
-    try {
-      const src = ctx.createMediaElementSource(el), g = ctx.createGain();
-      g.gain.value = 0; g.gain.setTargetAtTime(1, ctx.currentTime + 0.1, 0.5);
+    music.name = name;
+    const ticket = ++music.ticket;
+    if (music.src) {
+      const old = music.src, og = music.gain;
+      og.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
+      setTimeout(() => { try { old.stop(); } catch { /* stopped */ } old.disconnect(); og.disconnect(); }, 1100);
+      music.src = null; music.gain = null;
+    }
+    if (!name || !LOOPS[name]) return;
+    let file = music.files.get(name);
+    if (!file) { file = fetch(`${import.meta.env.BASE_URL}music/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("no music")))); music.files.set(name, file); }
+    file.then((bytes) => ctx.decodeAudioData(bytes.slice(0))).then((buf) => {
+      if (ticket !== music.ticket) return;                 // another track was asked for meanwhile
+      const [start, len] = LOOPS[name];
+      const src = ctx.createBufferSource(), g = ctx.createGain();
+      src.buffer = buf; src.loop = true; src.loopStart = start; src.loopEnd = Math.min(buf.duration, start + len);
+      g.gain.value = 0; g.gain.setTargetAtTime(music.low ? 0.35 : 1, ctx.currentTime + 0.05, 0.4);
       src.connect(g); g.connect(musicBus);
-      music.el = el; music.gain = g;
-      el.play().catch(() => {});
-    } catch { /* no music then */ }
+      src.start(0, start);
+      music.src = src; music.gain = g;
+    }).catch(() => { music.files.delete(name); if (ticket === music.ticket) music.name = ""; });
   },
   /** Quieter music while something else should be heard (pause, results). */
-  duckMusic(on) { if (music.gain && ctx) music.gain.gain.setTargetAtTime(on ? 0.35 : 1, ctx.currentTime, 0.2); },
+  duckMusic(on) { music.low = on; if (music.gain && ctx) music.gain.gain.setTargetAtTime(on ? 0.35 : 1, ctx.currentTime, 0.2); },
   pauseAll(on) { if (!ctx) return; if (on) ctx.suspend(); else ctx.resume(); },
 };
-document.addEventListener("visibilitychange", () => { if (ctx) { if (document.hidden) { ctx.suspend(); music.el?.pause(); } else { ctx.resume(); music.el?.play().catch(() => {}); } } });
+document.addEventListener("visibilitychange", () => { if (ctx) { if (document.hidden) ctx.suspend(); else ctx.resume(); } });

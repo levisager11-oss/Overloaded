@@ -129,7 +129,8 @@ input.name { font: inherit; font-weight: 700; border: .1em solid rgba(43, 42, 58
 .plate .n { position: relative; font-size: 2.4em; line-height: .9; min-width: 1.1em; text-align: center; } .plate .n.bump { animation: bump .35s cubic-bezier(.2, 1.9, .4, 1); } @keyframes bump { 30% { transform: scale(1.5) rotate(-8deg); } }
 .plate small { display: block; font-size: .8em; opacity: .7; line-height: 1; } .plate .cm { font-size: 1.05em; }
 .pips { display: flex; gap: .1em; margin-top: .35em; } .pips .star { width: 1.5em; height: 1.5em; transition: transform .3s cubic-bezier(.2, 1.9, .4, 1); filter: drop-shadow(0 .1em 0 rgba(30, 24, 60, .35)); } .pips .star:not(.got) path { fill: rgba(255, 255, 255, .5); } .pips .star.got { transform: scale(1.25) rotate(-10deg); }
-.clock { margin: 0 auto; background: rgba(43, 42, 58, .9); color: #fff; border-radius: 2em; padding: .1em .9em .2em; font-size: 1.7em; font-variant-numeric: tabular-nums; box-shadow: 0 .16em 0 rgba(0, 0, 0, .3); display: flex; align-items: center; gap: .4em; }
+.hud-top .mid { flex: 1; display: flex; justify-content: center; min-width: 0; }
+.clock { background: rgba(43, 42, 58, .9); color: #fff; border-radius: 2em; padding: .1em .9em .2em; font-size: 1.7em; font-variant-numeric: tabular-nums; box-shadow: 0 .16em 0 rgba(0, 0, 0, .3); display: flex; align-items: center; gap: .4em; }
 .clock.low { background: var(--red); animation: tick 1s steps(1) infinite; } @keyframes tick { 0% { transform: scale(1.16); } 12% { transform: scale(1); } }
 .hearts { display: flex; gap: .1em; } .hearts svg { width: .8em; height: .8em; fill: var(--red); } .hearts svg.off { fill: rgba(255, 255, 255, .3); }
 .progress { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--sat) + .42em); background: rgba(43, 42, 58, .35); } .progress i { position: absolute; left: 0; bottom: 0; height: .42em; background: repeating-linear-gradient(-45deg, var(--sun) 0 .5em, #fff 0 1em); }
@@ -172,3 +173,4 @@ input.name { font: inherit; font-weight: 700; border: .1em solid rgba(43, 42, 58
 @media (max-height: 430px) and (orientation: landscape) { :root { --u: clamp(10px, 3.3vmin, 16px); } .title .tag { display: none; } }
 
 .still, .still * { animation-duration: 0s !important; animation-delay: 0s !important; }
+.nametag { position: absolute; left: 0; top: 0; background: rgba(43, 42, 58, .78); color: #fff; border-radius: 1em; padding: .02em .6em .1em; font-size: .85em; white-space: nowrap; will-change: transform; pointer-events: none; }

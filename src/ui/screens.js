@@ -193,10 +193,10 @@ export function createScreens(app) {
     const pile = el(".pile"), tally = el(".tally"), extras = el(".rows"), medals = el(".medals"), buttons = el(".footer", { style: "margin-top:.8em;visibility:hidden" });
     const head = el(".head", null, el("span.bigstamp" + (ok ? ".good" : ""), null, t(r.mode === "endless" ? "res.crash" : r.why === "delivered" ? (r.count ? "res.delivered" : "res.empty") : "res.time")), el(".grow", { style: "flex:1" }), medals);
     const line = (label, val, cls = "") => { const v = el("b", null, "0"); tally.append(el("span" + cls, null, label), v); if (cls) v.className = cls.slice(1); return v; };
-    buttons.append(
+    buttons.append(...[
       btn(t(ctx.kind === "race" ? "net.again" : "res.again"), () => app.rideAgain(), "red", "again"),
       b.opened || (route && ROUTES.indexOf(route) < ROUTES.length - 1 && routeOpen(ROUTES.indexOf(route) + 1) && ctx.kind === "route" && b.medal1 > 0) ? btn(t("res.next"), () => app.ride({ kind: "route", routeId: ROUTES[ROUTES.indexOf(route) + 1].id }), "sky", "play") : null,
-      btn(t("res.menu"), () => app.toMenu(), "paper"));
+      btn(t("res.menu"), () => app.toMenu(), "paper")].filter(Boolean));
     const page = el(".screen.dim.results", null, el(".center", null, el(".label.pop.scroll", null, tape(), head, pile, tally, extras, buttons)));
     (async () => {
       audio.stamp();
