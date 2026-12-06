@@ -1,0 +1,590 @@
+// Overloaded: the conductor. It owns the picture loop and decides what is on screen:
+// the menu with the courier waiting at the start line, a ride, or the results.
+import "@fontsource/baloo-2/latin-500.css";
+import "@fontsource/baloo-2/latin-600.css";
+import "@fontsource/baloo-2/latin-700.css";
+import "@fontsource/baloo-2/latin-800.css";
+import "./ui/ui.css";
+import { createEngine, createMaterials } from "./render/engine.js";
+import { createWorld } from "./render/world.js";
+import { createRider } from "./render/rider.js";
+import { createStackView } from "./render/rideView.js";
+import { createSession } from "./game/session.js";
+import { ROUTES, THEMES, routeById, routeTrack, dailyPlan, dailyTrack, endlessTrack } from "./data/routes.js";
+import { PARCELS, PARCEL_IDS, SILLY } from "./data/parcels.js";
+import { BIKE_IDS } from "./data/bikes.js";
+import { worldAt } from "./sim/track.js";
+import { finish as finishRun } from "./sim/run.js";
+import { save, bookRide, sillyNow, allGold, medalOf, routeOpen } from "./game/save.js";
+import { toki } from "./game/toki.js";
+import { audio } from "./game/audio.js";
+import { input } from "./game/input.js";
+import { initLang, t, achName, achText, ACH } from "./game/i18n.js";
+import { createScreens } from "./ui/screens.js";
+import { createHud } from "./ui/hud.js";
+import { makeThumbs } from "./ui/thumbs.js";
+import { el, ICON, wait } from "./ui/dom.js";
+import { createNet } from "./net/client.js";
+import { clamp, damp, hashStr } from "./util.js";
+
+const canvas = document.getElementById("c"), ui = document.getElementById("ui"), fx = document.getElementById("fx");
+const params = new URLSearchParams(location.search);
+const DEV = import.meta.env.DEV;
+const TURBO = DEV ? Number(params.get("turbo") || 1) : 1;   // development: several steps per picture, for slow test machines
+initLang();
+
+// ------------------------------------------------------------------ picture quality
+const LEVELS = ["low", "medium", "high"];
+function guessQuality() {
+  const phone = matchMedia("(pointer: coarse)").matches, mem = navigator.deviceMemory || 8, cores = navigator.hardwareConcurrency || 8;
+  if (phone) return mem <= 3 || cores <= 4 ? "low" : "medium";
+  return cores <= 4 ? "medium" : "high";
+}
+const forcedQ = LEVELS.includes(params.get("q")) ? params.get("q") : null;
+function wantedQuality() {
+  const s = save.data.settings;
+  if (forcedQ) return forcedQ;
+  if (s.quality !== "auto") return s.quality;
+  return LEVELS.includes(s.autoQ) ? s.autoQ : guessQuality();
+}
+
+const eng = createEngine(canvas, wantedQuality());
+const mats = createMaterials();
+makeThumbs(mats);
+
+// ------------------------------------------------------------------ state
+const G = {
+  scene: "boot",            // "menu" | "ride"
+  world: null, worldKey: "", track: null, building: false,
+  ses: null, ctx: null, paused: false, countT: 0, countN: 0, done: 0, shown: false, theme: "",
+  screen: { name: "", props: {} },
+  busy: false, next: null,
+  race: null,               // { others: Map(id → { n, name }), ends, results, sendT, bumpT: Map }
+  frames: 0, frameT: 0,
+};
+const menu = { rider: null, sv: null, fake: null, look: null, t: 0, focus: "title", dist: 8, up: 2.4, lookY: 2, sx: 0, sy: 0, ang: 0.4, P: {} };
+
+// ------------------------------------------------------------------ the world
+function setWorld(key, makeTrack, lazy = false) {
+  if (G.worldKey === key && G.world) return;
+  dropWorld();
+  G.track = makeTrack();
+  G.world = createWorld({ eng, mats, track: G.track, seed: hashStr(key.split("#")[0]) % 9973 + 1, lazy });
+  eng.scene.add(G.world.group);
+  G.worldKey = key;
+}
+function dropWorld() {
+  if (!G.world) return;
+  eng.scene.remove(G.world.group);
+  G.world.dispose();
+  G.world = null; G.worldKey = ""; G.track = null;
+}
+/** Builds what is still missing, a few milliseconds per picture, so the loading bar can move. */
+async function buildWorld(upTo = 1, onStep) {
+  const w = G.world;
+  while (G.world === w && w.progress() < upTo) {
+    const t0 = performance.now();
+    let more = true;
+    while (more && performance.now() - t0 < 14 && w.progress() < upTo) more = w.buildNext();
+    onStep?.(w.progress());
+    if (!more) break;
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+}
+const lookAtS = (s) => THEMES[G.track.theme[clamp(Math.floor(s / G.track.ds), 0, G.track.n - 1)]] ?? "oldtown";
+function setTheme(name) { if (name !== G.theme) { G.theme = name; eng.setLook(name); } }
+
+// ------------------------------------------------------------------ transitions
+let wipeNode = null;
+async function wipeIn() {
+  wipeNode?.remove();
+  wipeNode = el(".wipe.in");
+  fx.append(wipeNode);
+  audio.whoosh();
+  await wait(350);
+}
+async function wipeOut() {
+  const n = wipeNode; wipeNode = null;
+  if (!n) return;
+  n.className = "wipe out";
+  await wait(410);
+  n.remove();
+}
+
+// ------------------------------------------------------------------ screens
+const app = {};
+const { S, refreshCoins } = createScreens(app);
+const hud = createHud(app);
+const MENU_SCREENS = new Set(["title", "routes", "endless", "daily", "garage", "book", "settings", "online"]);
+
+function nav(name, props = {}, still = false) {
+  G.screen = { name, props };
+  ui.textContent = "";
+  if (!name) return;
+  const page = S[name](props);
+  if (still) page.classList.add("still");
+  ui.append(page);
+  if (G.scene === "menu" && name !== "garage") menu.focus = name === "title" ? "title" : "back";
+}
+app.nav = (name, props, still) => {
+  if (G.busy) return;
+  if (name === "online" && app.net.room && G.scene === "menu") menuRoute(app.net.room.route);
+  nav(name, props, still);
+};
+
+// ------------------------------------------------------------------ the menu scene
+const MENU_S = 24;
+const SHOW_STACK = ["crate", "box_m", "tank", "pizza", "box_s", "cake"];
+function menuRider(look) {
+  if (menu.rider) { eng.scene.remove(menu.rider.root); menu.rider.dispose(); }
+  menu.look = { ...look };
+  menu.rider = createRider(look, mats, { shadows: eng.quality.shadows });
+  eng.scene.add(menu.rider.root);
+  menu.sv = createStackView(menu.rider.stackRoot, mats, eng.quality.shadows);
+  // what the courier carries on the title: boxes first, then the oddest things already delivered
+  const seen = PARCEL_IDS.filter((id) => PARCELS[id].silly && save.data.seen[id] && id !== "balloons").slice(-3);
+  const ids = seen.length >= 2 ? ["crate", "box_m", ...seen, "box_s"] : SHOW_STACK;
+  let H = 0;
+  const items = ids.map((id) => { H += PARCELS[id].h; return { id, cond: 1, slosh: 0 }; });
+  menu.fake = { items, roll: 0, pitch: 0, flex: 0, H };
+}
+function hideMenuRider() {
+  if (!menu.rider) return;
+  eng.scene.remove(menu.rider.root); menu.rider.dispose(); menu.rider = null; menu.sv = null;
+}
+function enterMenu() {
+  G.scene = "menu";
+  let id = save.data.last.route;
+  if (app.net.room) id = app.net.room.route;
+  else if (!routeOpen(ROUTES.findIndex((r) => r.id === id))) id = "oldtown";
+  setWorld(`route:${id}`, () => routeTrack(id));
+  setTheme(lookAtS(MENU_S));
+  menuRider(save.data.look);
+  menu.focus = "title"; menu.t = 0;
+  audio.music("menu");
+  backgroundBuild();
+}
+/** While the menu is open the rest of the district is built quietly, so "Ride!" starts at once. */
+async function backgroundBuild() {
+  if (G.building) return;
+  G.building = true;
+  const w = G.world;
+  await buildWorld(Math.min(1, 6 / w.chunks.length));
+  while (G.scene === "menu" && G.world === w && w.progress() < 1) {
+    await wait(140);
+    if (G.scene !== "menu" || G.world !== w || G.busy) break;
+    w.buildNext();
+  }
+  G.building = false;
+  if (G.scene === "menu" && G.world !== w && G.world) backgroundBuild();
+}
+let routeTimer = 0;
+function menuRoute(id) {
+  clearTimeout(routeTimer);
+  if (G.scene !== "menu" || G.worldKey === `route:${id}`) return;
+  routeTimer = setTimeout(() => {
+    if (G.scene !== "menu" || G.busy) return;
+    setWorld(`route:${id}`, () => routeTrack(id));
+    setTheme(lookAtS(MENU_S));
+    G.world.buildNext(); G.world.buildNext();
+    backgroundBuild();
+  }, 380);
+}
+const FOCUS = {
+  //        distance (landscape, portrait), height, look height, picture shift x / y (landscape), (portrait)
+  title:  { d: [7.6, 10.4], up: 2.3, ly: 2.2, sh: [0, 0.03], shP: [0, -0.07], a: 0.3, sway: 0.34 },
+  back:   { d: [9.5, 12], up: 2.8, ly: 2.2, sh: [0, 0], shP: [0, 0], a: 0.2, sway: 0.3 },
+  garage: { d: [6.6, 8.6], up: 1.9, ly: 1.75, sh: [0.22, 0], shP: [0, 0.2], a: 0.75, sway: 0.28 },
+};
+function menuFrame(dt) {
+  const m = menu, f = FOCUS[m.focus] ?? FOCUS.title, pt = eng.portrait ? 1 : 0;
+  if (!m.rider || !G.track) return;
+  m.t += dt;
+  worldAt(G.track, MENU_S, 0, m.P);
+  const P = m.P;
+  m.rider.pose({ x: P.x, y: P.y, z: P.z, h: P.h, lean: Math.sin(m.t * 0.9) * 0.02, steer: Math.sin(m.t * 0.6) * 0.25, pedal: Math.sin(m.t * 1.4) * 0.5, duck: 0, v: 0, down: 0, fallSide: 1 }, dt);
+  m.fake.roll = Math.sin(m.t * 1.25) * 0.085 + Math.sin(m.t * 0.53) * 0.04;
+  m.fake.pitch = Math.sin(m.t * 0.8 + 1) * 0.035;
+  m.fake.flex = Math.sin(m.t * 2.1) * 0.05;
+  m.sv.sync(m.fake, dt);
+  const k = 1 - Math.exp(-3.2 * dt);
+  m.dist += (f.d[pt] - m.dist) * k; m.up += (f.up - m.up) * k; m.lookY += (f.ly - m.lookY) * k;
+  const sh = pt ? f.shP : f.sh;
+  m.sx += (sh[0] - m.sx) * k; m.sy += (sh[1] - m.sy) * k;
+  const want = f.a + Math.sin(m.t * 0.13) * f.sway;
+  m.ang += (want - m.ang) * k;
+  const a = P.h + m.ang;
+  eng.camera.position.set(P.x + Math.sin(a) * m.dist, P.y + m.up, P.z + Math.cos(a) * m.dist);
+  eng.camera.lookAt(P.x, P.y + m.lookY, P.z);
+  const fov = pt ? 62 : 46;
+  if (eng.camera.fov !== fov) { eng.camera.fov = fov; eng.camera.updateProjectionMatrix(); }
+  if (Math.abs(m.sx) > 0.002 || Math.abs(m.sy) > 0.002) eng.camera.setViewOffset(eng.w, eng.h, m.sx * eng.w, m.sy * eng.h, eng.w, eng.h);
+  else if (eng.camera.view?.enabled) eng.camera.clearViewOffset();
+  eng.focusY = 0.45;
+  G.world?.update(MENU_S, eng.camera.position);
+  eng.follow(P.x, P.y, P.z);
+}
+app.menuLook = (look) => { if (G.scene === "menu") menuRider(look); };
+app.menuFocus = (f) => { menu.focus = f; };
+app.menuRoute = (id, open) => { if (open) menuRoute(id); };
+
+// ------------------------------------------------------------------ a ride
+const GRID = [[-1.2, 6], [1.2, 6], [-3.4, 6], [3.4, 6], [-1.2, 2.6], [1.2, 2.6], [-3.4, 2.6], [3.4, 2.6]];
+async function ride(ctx) {
+  if (G.busy) { G.next = ctx; return; }
+  G.busy = true;
+  audio.unlock();
+  clearTimeout(routeTimer);
+  await wipeIn();
+  nav("");
+  hud.hide();
+  endSession();
+  hideMenuRider();
+  eng.camera.clearViewOffset();
+
+  let key, lazy = false, time = 150, mode = "route", seed = (Math.random() * 2 ** 31) | 0, silly = sillyNow(), plan = null, medals = null, startD = 0, startS = 4, make;
+  if (ctx.kind === "daily") {
+    plan = dailyPlan(); key = `daily:${plan.route}#${plan.day}`; make = () => dailyTrack(plan);
+    time = routeById(plan.route).time; seed = plan.seed; silly = SILLY;
+  } else if (ctx.kind === "endless") {
+    key = `endless:${seed}`; make = () => endlessTrack(seed); lazy = true; time = 60; mode = "endless";
+  } else {
+    const r = routeById(ctx.routeId);
+    key = `route:${r.id}`; make = () => routeTrack(r.id); time = r.time;
+    if (ctx.kind === "race") { mode = "race"; seed = ctx.seed; silly = SILLY; [startD, startS] = GRID[ctx.slot % GRID.length]; }
+    else medals = r.medals;
+  }
+  setWorld(key, make, lazy);
+  if (G.world.progress() < 1) {
+    const page = S.loading();
+    fx.append(page);
+    const bar = page.querySelector("#loadbar");
+    await buildWorld(1, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
+    page.remove();
+  }
+  setTheme(lookAtS(startS));
+  G.ctx = { ...ctx, plan, medals, seed };
+  G.ses = createSession({ eng, mats, world: G.world, track: G.track, mode, kind: ctx.kind, seed, time, silly, look: save.data.look, startD, startS, onEvent: onRideEvent });
+  if (ctx.kind === "race") G.race = { others: new Map(), ends: 0, results: null, sendT: 0, bumpT: new Map(), startAt: performance.now() + (ctx.wait ?? 4000), waitT: 0 };
+  else G.race = null;
+  hud.show({ medals, kind: ctx.kind });
+  hud.update(G.ses.view());
+  G.scene = "ride"; G.paused = false; G.done = 0; G.shown = false; G.countN = 4; G.countT = 3.3; G.frames = 0; G.frameT = 0;
+  audio.music(G.theme === "night" ? "night" : "ride");
+  audio.duckMusic(false);
+  input.reset();
+  const hints = save.data.hints;
+  if ((hints.controls || 0) < 2) { hints.controls = (hints.controls || 0) + 1; save.write(); hud.hint(t(matchMedia("(pointer: coarse)").matches ? "hint.touch" : "hint.keys"), 6000); }
+  frame.last = performance.now();
+  await wipeOut();
+  G.busy = false;
+  if (G.next) { const n = G.next; G.next = null; ride(n); }
+}
+function endSession() {
+  if (!G.ses) return;
+  G.ses.dispose();
+  G.ses = null;
+}
+
+function onRideEvent(e) {
+  const hints = save.data.hints, ctx = G.ctx;
+  switch (e.t) {
+    case "pick":
+      if (e.silly) hud.toast(t(`p.${e.id}`), "good");
+      if (ctx.medals) { const k = ctx.medals.indexOf(e.n); if (k >= 0 && medalOf(ctx.routeId) <= k) { hud.toast(`${t(`res.medal${k + 1}`)}!`, "good big"); audio.medal(k + 1); } }
+      if (e.n === 3 && !hints.steer) { hints.steer = 1; save.write(); hud.hint(t("hint.steer")); }
+      break;
+    case "strap": hud.toast(t("hud.strap"), "good"); break;
+    case "ducked": hud.toast(t("hud.ducked"), "good"); break;
+    case "lost":
+      hud.toast(e.n === 1 ? t("hud.lost1") : t("hud.lost", { n: e.n }), "bad");
+      if (e.why === "tip" && !hints.brake) { hints.brake = 1; save.write(); hud.hint(t("hint.brake")); }
+      break;
+    case "crash": hud.toast(t("hud.crash"), "bad big"); break;
+    case "bank": hud.toast(t("hud.bank", { p: e.points }), "good big"); break;
+    case "bumped": hud.toast(t("hud.bumped"), "bad"); break;
+    case "finish": if (e.why === "time") hud.toast(t("hud.time"), "bad big"); break;
+  }
+}
+
+function rideFrame(dt, now) {
+  const ses = G.ses, race = G.race;
+  if (input.take("pause")) { if (G.paused) app.pause(false); else app.pause(true); }
+  const frozen = G.paused && !race;
+  if (frozen) return;
+  // the countdown
+  let counting = G.countN > 0;
+  if (counting) {
+    G.countT = race ? (race.startAt - now) / 1000 : G.countT - dt;
+    const n = Math.ceil(G.countT);
+    if (n < G.countN) {
+      G.countN = n;
+      if (n > 0 && n <= 3) { hud.count(String(n)); audio.count(false); }
+      else if (n <= 0) { hud.count(t("hud.go")); audio.count(true); ses.go(); counting = false; setTimeout(() => hud.count(""), 850); }
+    }
+  }
+  const inp = G.paused || G.done ? { steer: 0, brake: false, duck: false } : DEV && params.has("bot") ? bot(ses) : input.read(dt);
+  if (input.take("bell")) ses.bell();
+  ses.update(dt, inp, counting);
+  const v = ses.view();
+  if (race) raceFrame(dt, now, v);
+  hud.update(v);
+  setTheme(lookAtS(ses.run.bike.s));
+  if (v.gate?.duck && v.gate.dist < 34 && !save.data.hints.duck) { save.data.hints.duck = 1; save.write(); hud.hint(t("hint.duck")); }
+  // the end of the ride
+  if (ses.run.result && !G.done) {
+    G.done = 0.001;
+    if (race) app.net.finish({ count: ses.run.result.count, cm: ses.run.result.cm, points: ses.run.result.points, time: Math.round(ses.run.result.time * 10) / 10 });
+  }
+  if (G.done) {
+    G.done += dt;
+    const delay = ses.run.result.why === "delivered" ? 2.7 : 1.6;
+    if (!G.shown && G.done > delay && (!race || race.results || !app.net.on || G.done > 45)) showResults();
+  }
+  // "auto" picture quality steps down when the phone can't keep up
+  if (!counting && !G.done && !G.paused && !forcedQ && save.data.settings.quality === "auto") {
+    G.frames++; G.frameT += dt;
+    if (G.frameT > 4) {
+      const avg = G.frameT / G.frames, i = LEVELS.indexOf(eng.quality.name);
+      G.frames = 0; G.frameT = 0;
+      if (avg > 0.031 && i > 0) { save.data.settings.autoQ = LEVELS[i - 1]; save.write(); eng.setQuality(LEVELS[i - 1]); }
+    }
+  }
+}
+
+// A simple autopilot for trying things out (only in development, with ?bot).
+let botD = 0;
+function bot(ses) {
+  const b = ses.run.bike, v = ses.view();
+  let td = 0;
+  for (const p of ses.run.picks) if (!p.got && p.s > b.s + 3) { td = p.s - b.s < 45 ? p.d : 0; break; }
+  for (const o of ses.run.obsts) if (o.s > b.s && o.s - b.s < 22 && Math.abs(o.d - td) < 1.6) td = o.d > 0 ? o.d - 2.4 : o.d + 2.4;
+  const rate = (b.d - botD) * 60; botD = b.d;
+  return { steer: clamp((td - b.d) * 0.3 - rate * 0.22, -1, 1), brake: false, duck: !!(v.gate && v.gate.duck && v.gate.dist < 16) };
+}
+
+// ------------------------------------------------------------------ results, scores, achievements
+function showResults() {
+  const ses = G.ses, ctx = G.ctx, r = ses.run.result;
+  G.shown = true;
+  let extra = {}, ranks = null;
+  if (ctx.kind === "daily") extra = { day: ctx.plan.day };
+  if (ctx.kind === "race") {
+    const me = app.net.room?.me, list = G.race?.results;
+    if (list && list.length) {
+      ranks = list.map((p) => ({ name: p.name, count: p.count, cm: p.cm, done: p.done, me: p.id === me }));
+      extra = { win: list.length > 1 && list[0].id === me && list[0].done };
+    }
+  }
+  const b = bookRide(ctx.kind, ctx.routeId, r, extra);
+  toki.score(r.cm);                                        // the main list: the tallest stack delivered, in centimetres
+  if (ctx.kind === "route") toki.score(r.points, ctx.routeId);
+  else if (ctx.kind === "endless") toki.score(r.points, "endless");
+  else if (ctx.kind === "daily") toki.score(r.points, "daily");
+  hud.hide();
+  nav("results", { r, b, ctx: { ...ctx, ranks } });
+  checkAch(r, ctx, extra);
+}
+function checkAch(r, ctx, extra) {
+  const d = save.data, got = [];
+  const give = (id, ok) => { if (ok && !d.ach[id] && ACH[id]) { d.ach[id] = true; got.push(id); } };
+  give("first", d.totals.delivered >= 1);
+  give("gold", ROUTES.some((x) => medalOf(x.id) >= 3));
+  give("gold6", allGold());
+  give("daily3", d.daily.streak >= 3);
+  give("collector", PARCEL_IDS.every((id) => d.seen[id]));
+  give("fleet", BIKE_IDS.every((id) => d.owned.bike.includes(id)));
+  if (r) {
+    give("five", r.count >= 5); give("ten", r.count >= 10); give("fifteen", r.count >= 15);
+    give("clean", r.mode === "route" && r.why === "delivered" && r.count >= 5 && r.stats.dropped === 0);
+    give("limbo", r.stats.ducks >= 5 && r.count >= 6);
+    give("cat", r.delivered.some((it) => it.id === "cat"));
+    give("cake", r.delivered.some((it) => it.id === "cake" && it.cond >= 0.95));
+    give("tall4", r.cm >= 400);
+    give("shift", r.mode === "endless" && r.stats.deliveries >= 6);
+    give("winner", ctx?.kind === "race" && !!extra?.win);
+  }
+  if (!got.length) return;
+  save.write();
+  for (const id of got) { toki.achievement(id); achQueue.push(id); }
+  nextAch();
+}
+const achQueue = [];
+let achBusy = false;
+async function nextAch() {
+  if (achBusy) return;
+  achBusy = true;
+  while (achQueue.length) {
+    const id = achQueue.shift();
+    const node = el(".ach", null, el(".cup", { html: ICON.cup }), el("div", null, el("small", null, t("ach.got")), el("b", null, achName(id)), el("small", null, achText(id))));
+    fx.append(node);
+    audio.level();
+    await wait(4000);
+    node.remove();
+  }
+  achBusy = false;
+}
+
+// ------------------------------------------------------------------ what the screens ask for
+app.ride = (ctx) => ride(ctx);
+app.rideAgain = () => {
+  if (G.ctx?.kind === "race") return backToRoom();
+  ride({ kind: G.ctx.kind, routeId: G.ctx.routeId });
+};
+app.restart = () => { if (G.ctx?.kind !== "race") ride({ kind: G.ctx.kind, routeId: G.ctx.routeId }); };
+app.isRace = () => G.scene === "ride" && G.ctx?.kind === "race";
+async function toMenu(screen = "title", props) {
+  if (G.busy) return;
+  G.busy = true;
+  await wipeIn();
+  nav("");
+  hud.hide();
+  endSession();
+  G.race = null; G.paused = false;
+  enterMenu();
+  nav(screen, props);
+  menuFrame(0.016);
+  await wipeOut();
+  G.busy = false;
+  if (G.next) { const n = G.next; G.next = null; ride(n); }
+}
+app.toMenu = () => { if (app.net.room) app.net.leave(); toMenu("title"); };
+app.quit = () => app.toMenu();
+function backToRoom() { if (app.net.room) { app.net.lobby(); toMenu("online"); } else toMenu("title"); }
+app.pause = (on) => {
+  if (G.scene !== "ride" || G.done || G.busy) return;
+  G.paused = on;
+  audio.duckMusic(on);
+  if (on) { audio.ride(0, 0, 0, false); nav("pause"); }
+  else { nav(""); input.reset(); frame.last = performance.now(); }
+};
+app.daily = () => dailyPlan();
+app.applyQuality = () => {
+  const q = wantedQuality();
+  if (q !== eng.quality.name) eng.setQuality(q);
+};
+app.reload = () => { setTimeout(() => location.reload(), 250); };
+app.checkAch = () => checkAch(null, null, null);
+let tokiName = "";
+app.playerName = () => tokiName || save.data.name || (save.data.name = `${t("net.name")} ${10 + Math.floor(Math.random() * 90)}`);
+app.setName = (v) => { v = String(v || "").trim().slice(0, 14); if (v && v !== tokiName) { save.data.name = v; save.write(); } };
+
+// ------------------------------------------------------------------ racing friends
+const net = createNet({
+  hello: () => ({ name: app.playerName(), look: save.data.look }),
+  onRoom(room, err) {
+    if (room) {
+      toki.room(room.code);
+      if (G.scene === "menu" && !G.busy) {
+        if (G.screen.name === "online") nav("online", {}, true);
+        menuRoute(room.route);
+      }
+    } else {
+      toki.room(null);
+      if (G.scene === "menu" && G.screen.name === "online") nav("online", { error: err || "lost" }, true);
+    }
+  },
+  onStart(m) {
+    const room = net.room, slot = room ? Math.max(0, room.players.findIndex((p) => p.id === room.me)) : 0;
+    ride({ kind: "race", routeId: m.route, seed: m.seed, wait: m.wait, slot });
+  },
+  onState(id, s) {
+    if (G.scene !== "ride" || !G.race || !G.ses || id === net.room?.me) return;
+    let o = G.race.others.get(id);
+    if (!o) { const p = net.room?.players.find((x) => x.id === id); o = { name: p?.name ?? "?", look: p?.look, n: 0, done: false }; G.race.others.set(id, o); }
+    o.n = s.items?.length ?? 0; o.done = !!s.fin;
+    G.ses.remote(id, { x: +s.x || 0, y: +s.y || 0, z: +s.z || 0, h: +s.h || 0, lean: +s.lean || 0, duck: +s.duck || 0, v: +s.v || 0, roll: +s.roll || 0, pitch: +s.pitch || 0, down: !!s.down, items: Array.isArray(s.items) ? s.items.slice(0, 40) : [], look: o.look });
+  },
+  onFirst(m) {
+    if (!G.race || G.scene !== "ride") return;
+    G.race.ends = performance.now() + (m.left ?? 30) * 1000;
+    const p = net.room?.players.find((x) => x.id === m.id);
+    if (m.id !== net.room?.me) hud.hint(t("net.finish", { name: p?.name ?? "?", s: Math.round(m.left ?? 30) }), 5000);
+    document.querySelector("#hud .clock")?.classList.remove("hide");
+  },
+  onResults(list) { if (G.race) G.race.results = list; },
+  onGone(id) { G.ses?.dropRemote(id); G.race?.others.delete(id); },
+});
+app.net = net;
+function raceFrame(dt, now, v) {
+  const ses = G.ses, race = G.race, b = ses.run.bike, st = ses.run.stack;
+  // tell the others where this courier is, 15 times a second
+  race.sendT -= dt;
+  if (race.sendT <= 0 && net.on) {
+    race.sendT = 1 / 15;
+    const r2 = (x) => Math.round(x * 100) / 100;
+    net.state({ t: "s", x: r2(ses.pose.x), y: r2(ses.pose.y), z: r2(ses.pose.z), h: r2(ses.pose.h), lean: r2(b.lean), duck: r2(st.duck), v: r2(b.v), roll: r2(st.roll), pitch: r2(st.pitch), down: b.down > 0 ? 1 : 0, fin: ses.run.result ? 1 : 0, items: st.items.map((it) => it.id) });
+  }
+  // couriers that touch knock each other's towers
+  if (ses.run.state === "riding" && ses.run.time > 2.5) {
+    const sn = Math.sin(b.h), cs = Math.cos(b.h);
+    for (const [id, r] of ses.remotes) {
+      const dx = r.x - ses.pose.x, dz = r.z - ses.pose.z, d2 = dx * dx + dz * dz;
+      const last = race.bumpT.get(id) ?? 0;
+      if (d2 < 0.95 * 0.95 && now - last > 1300 && !r.to.down && b.down <= 0) {
+        race.bumpT.set(id, now);
+        const right = -cs * dx + sn * dz;              // where the other one is: + on the right
+        const ahead = sn * dx + cs * dz;
+        ses.shove(right > 0 ? -1 : 1, ahead > 0.25 ? 1.15 : 0.9);
+      }
+    }
+  }
+  // the clock that starts when the first one is home
+  if (race.ends) {
+    ses.run.clock = Math.max(0, (race.ends - now) / 1000);
+    if (ses.run.clock <= 0 && !ses.run.result) finishRun(ses.run, "time");
+  }
+  race.waitT -= dt;
+  if (race.waitT <= 0) {
+    race.waitT = 0.4;
+    const list = [{ name: app.playerName(), count: v.count, me: true }];
+    for (const o of race.others.values()) list.push({ name: o.name, count: o.n, me: false });
+    list.sort((a, c) => c.count - a.count);
+    hud.racers(list);
+  }
+}
+toki.onName((n) => { if (typeof n === "string" && n.trim()) tokiName = n.trim().slice(0, 14); });
+toki.onHost(() => { if (!net.room) { if (G.scene === "menu") nav("online", {}, true); net.create(); } });
+
+// ------------------------------------------------------------------ the picture loop
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = clamp((now - frame.last) / 1000, 0.001, 0.1);
+  frame.last = now;
+  eng.resize();
+  if (G.scene === "menu") menuFrame(dt);
+  else if (G.scene === "ride" && G.ses) { rideFrame(dt, now); for (let i = 1; i < TURBO && G.ses; i++) rideFrame(dt, now); }
+  if (G.scene !== "boot") eng.render(G.paused && !G.race ? 0 : dt);
+}
+frame.last = performance.now();
+document.addEventListener("visibilitychange", () => { if (document.hidden && G.scene === "ride" && !G.paused && !G.race) app.pause(true); });
+window.addEventListener("pointerdown", () => audio.unlock(), { passive: true });
+window.addEventListener("keydown", () => audio.unlock());
+window.addEventListener("contextmenu", (e) => { if (e.target.tagName !== "INPUT") e.preventDefault(); });
+
+// ------------------------------------------------------------------ start
+(async () => {
+  const loading = S.loading();
+  fx.append(loading);
+  const bar = loading.querySelector("#loadbar");
+  await document.fonts?.ready.catch(() => {});
+  const id = routeOpen(ROUTES.findIndex((r) => r.id === save.data.last.route)) ? save.data.last.route : "oldtown";
+  setWorld(`route:${id}`, () => routeTrack(id));
+  const part = Math.min(1, 6 / G.world.chunks.length);
+  await buildWorld(part, (p) => { bar.style.width = `${Math.round((p / part) * 100)}%`; });
+  enterMenu();
+  const code = toki.roomFromAddress();
+  nav(code ? "online" : "title", code ? { code } : {});
+  menuFrame(0.016);
+  requestAnimationFrame(frame);
+  await wait(60);
+  loading.remove();
+  window.__ready = true;
+  if (DEV) {
+    window.__game = { G, app, eng, save, menu, nav, hud };
+    const go = params.get("go");
+    if (go) { const [kind, routeId] = go.split(":"); ride({ kind, routeId }); }
+    const scr = params.get("screen");
+    if (scr) nav(scr);
+  }
+})();

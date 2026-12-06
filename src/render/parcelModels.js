@@ -130,12 +130,12 @@ const MODELS = {
     m.add(G.box(w * 0.34, 0.03, 0.07, 0.012), 0x6f58b8, { y: h - 0.015, ao: 0 });
     // the door, and who is behind it
     m.add(G.box(w * 0.62, h * 0.56, 0.02, 0.03), 0x2e2a3d, { y: h * 0.42, z: d / 2 - 0.004, ao: 0 });
-    m.add(G.sphere(0.115, 12, 8), 0xf2a65a, { y: h * 0.38, z: d / 2 - 0.06, sz: 0.6, ao: 0 });
-    m.add(G.cone(0.04, 0.07, 4), 0xf2a65a, { x: -0.07, y: h * 0.38 + 0.11, z: d / 2 - 0.05, ao: 0 }); m.add(G.cone(0.04, 0.07, 4), 0xf2a65a, { x: 0.07, y: h * 0.38 + 0.11, z: d / 2 - 0.05, ao: 0 });
-    B.glow.add(G.sphere(0.022, 8, 6), 0xd9ff8a, { x: -0.045, y: h * 0.4, z: d / 2 + 0.002, sz: 0.4 }); B.glow.add(G.sphere(0.022, 8, 6), 0xd9ff8a, { x: 0.045, y: h * 0.4, z: d / 2 + 0.002, sz: 0.4 });
-    m.add(G.sphere(0.01, 6, 4), 0x222233, { x: -0.045, y: h * 0.4, z: d / 2 + 0.012, sy: 1.6, ao: 0 }); m.add(G.sphere(0.01, 6, 4), 0x222233, { x: 0.045, y: h * 0.4, z: d / 2 + 0.012, sy: 1.6, ao: 0 });
-    m.add(G.sphere(0.014, 6, 4), 0xff7eb6, { y: h * 0.34, z: d / 2 + 0.008, ao: 0 });
-    for (let i = -2; i <= 2; i++) m.add(G.cyl(0.008, 0.008, h * 0.56, 5), 0xe6e0f5, { x: i * w * 0.125, y: h * 0.42, z: d / 2 + 0.014, ao: 0 });
+    m.add(G.sphere(0.115, 12, 8), 0xf2a65a, { y: h * 0.38, z: d / 2 - 0.03, sz: 0.6, ao: 0 });
+    m.add(G.cone(0.04, 0.07, 4), 0xf2a65a, { x: -0.07, y: h * 0.38 + 0.11, z: d / 2 - 0.02, ao: 0 }); m.add(G.cone(0.04, 0.07, 4), 0xf2a65a, { x: 0.07, y: h * 0.38 + 0.11, z: d / 2 - 0.02, ao: 0 });
+    B.glow.add(G.sphere(0.022, 8, 6), 0xd9ff8a, { x: -0.045, y: h * 0.4, z: d / 2 + 0.032, sz: 0.4 }); B.glow.add(G.sphere(0.022, 8, 6), 0xd9ff8a, { x: 0.045, y: h * 0.4, z: d / 2 + 0.032, sz: 0.4 });
+    m.add(G.sphere(0.01, 6, 4), 0x222233, { x: -0.045, y: h * 0.4, z: d / 2 + 0.042, sy: 1.6, ao: 0 }); m.add(G.sphere(0.01, 6, 4), 0x222233, { x: 0.045, y: h * 0.4, z: d / 2 + 0.042, sy: 1.6, ao: 0 });
+    m.add(G.sphere(0.014, 6, 4), 0xff7eb6, { y: h * 0.34, z: d / 2 + 0.04, ao: 0 });
+    for (const i of [-2, -1.15, 1.15, 2]) m.add(G.cyl(0.008, 0.008, h * 0.56, 5), 0xe6e0f5, { x: i * w * 0.125, y: h * 0.42, z: d / 2 + 0.014, ao: 0 });
   },
   cake: (B, p) => {
     const m = B.matte, cream = 0xfff6ea, pink = 0xff9ec4;

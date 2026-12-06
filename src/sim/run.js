@@ -66,6 +66,7 @@ export function stepRun(run, input) {
     if (kind === "crash") crash = Math.max(crash, power);
     else events.push({ t: kind, power });
   });
+  if (run.ext) { bike.kickRoll += run.ext.roll; bike.kickPitch += run.ext.pitch; bike.v *= run.ext.slow; run.ext = null; }
   const s0 = run.lastS, s1 = bike.s;
   run.lastS = s1;
   const alive = bike.down <= 0;
