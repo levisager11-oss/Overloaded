@@ -76,11 +76,12 @@ export function createStackView(root, mats, shadows = true) {
         n.mesh.position.z = jitter(i, it.id, 3) * 0.05 + n.sz + creep * 0.05 * fwd;
         n.mesh.rotation.z = (1 - it.cond) * jitter(i, it.id, 4) * 0.5 + (it.slosh || 0) * 0.25 - creep * 0.12 * side;
         // the strap: two cords up the sides of every parcel, crossed over the top one
-        if (strapK > 0 && !n.strap) { n.strap = strapMesh(it.id, mats); n.g.add(n.strap); }
+        // (it rides on the parcel itself, so it turns, hops and squashes with it)
+        if (strapK > 0 && !n.strap) { n.strap = strapMesh(it.id, mats); n.mesh.add(n.strap); }
         if (n.strap) {
           n.strap.visible = strapK > 0.01;
           const s = elastic(strapK);
-          n.strap.scale.set(s, squash * sq, s);
+          n.strap.scale.set(s, 1, s);
           n.strap.children[0].visible = i === nodes.length - 1;
         }
         const h = p.h * squash * sq;

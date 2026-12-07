@@ -11,7 +11,7 @@ import { SURF } from "../sim/track.js";
 import { rng, clamp } from "../util.js";
 
 export const CHUNK = 40;
-const CURB = 0.14, FLAT = 21, VERGE = 5.5, TC = 4, LAND_R = 100;
+const CURB = 0.14, FLAT = 21, VERGE = 5.5, TC = 4, LAND_R = 100, NEAR_R = 28;
 const smooth01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const WALK_COL = [0xe6d9c3, 0xf0d9b8, 0x7cc85a, 0xc9ced8, 0xd8d2c4, 0x3a3f6a];
 const GROUND_COL = [0xd9ccb4, 0xe8cfa6, 0x66bb4e, 0xbfc5d0, 0x7fbf52, 0x2c3458];
@@ -113,20 +113,24 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
   // ---- the land beyond the verges: a height field on a 4 m grid. Every corner takes its height
   // from the nearest road (flat beside it, then falling away), blended with the next road over
   // where two stretches pass each other, so the land of a high stretch never covers a lower
-  // one. Each cell belongs to the piece whose road is nearest; cells by the road are left to
-  // the kerb, pavement and verge strips.
+  // one. Each cell belongs to the piece whose road is nearest; corners under the road and its
+  // pavements sink out of sight below the kerb, pavement and verge strips.
   const chunkStart = (ci) => Math.round((ci * CHUNK) / track.ds);
-  function chunkOf(j) {
-    let c = clamp(Math.floor((j * track.ds) / CHUNK), 0, nChunks - 1);
-    while (c + 1 < nChunks && chunkStart(c + 1) <= j) c++;
-    while (c > 0 && chunkStart(c) > j) c--;
-    return c;
-  }
+  // the piece every sample belongs to, and the theme each piece is built in (its middle sample, as buildChunk picks it)
+  const sampleChunk = new Int32Array(track.n);
+  for (let j = 0, c = 0; j < track.n; j++) { while (c + 1 < nChunks && chunkStart(c + 1) <= j) c++; sampleChunk[j] = c; }
+  const pieceTheme = new Uint8Array(nChunks);
+  for (let c = 0; c < nChunks; c++) pieceTheme[c] = track.theme[Math.min(track.n - 1, Math.round((chunkStart(c) + Math.min(track.n - 1, chunkStart(c + 1))) / 2))];
   const themeCols = THEMES.map((_, t) => [new THREE.Color(GROUND_COL[t]), new THREE.Color(FAR_COL[t])]);
-  const landTop = (j) => track.y[j] + CURB - 0.12;
+  // the road's height beside sample j, al metres along it (corners take the nearest of every
+  // second sample, so on a climb the height is carried forward along the slope)
+  const roadY = (j, al) => {
+    const a = Math.max(0, j - 1), b = Math.min(track.n - 1, j + 1);
+    return track.y[j] + clamp(al, -4, 4) * (b > a ? (track.y[b] - track.y[a]) / ((b - a) * track.ds) : 0);
+  };
   const flatTo = (j) => Math.max(FLAT, track.hw[j] + track.walk[j] + 18);
-  function landHeight(j, d) {
-    const top = landTop(j), flat = flatTo(j);
+  function landHeight(j, d, al) {
+    const top = roadY(j, al) + CURB - 0.12, flat = flatTo(j);
     const fall = clamp((top - baseY) * 1.6, 8, LAND_R - 4 - flat);
     return top + (baseY - top) * smooth01((d - flat) / fall);
   }
@@ -138,50 +142,78 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     const nx = Math.ceil((x1 + LAND_R - x0) / TC) + 1, nz = Math.ceil((z1 + LAND_R - z0) / TC) + 1, N = nx * nz;
     const d1 = new Float32Array(N).fill(Infinity), d2 = new Float32Array(N).fill(Infinity);
     const j1 = new Int32Array(N).fill(-1), j2 = new Int32Array(N).fill(-1);
-    const R2 = LAND_R * LAND_R, leg = Math.round(30 / track.ds), xe = x0 + (nx - 1) * TC, ze = z0 + (nz - 1) * TC;
-    // the nearest road point to every corner (and the nearest of another stretch)
-    for (let j = 0; j < track.n; j += 2) {
-      const sx = track.x[j], sz = track.z[j];
-      if (sx < x0 - LAND_R || sx > xe + LAND_R || sz < z0 - LAND_R || sz > ze + LAND_R) continue;
-      const ax = Math.max(0, Math.ceil((sx - LAND_R - x0) / TC)), bx = Math.min(nx - 1, Math.floor((sx + LAND_R - x0) / TC));
-      const az = Math.max(0, Math.ceil((sz - LAND_R - z0) / TC)), bz = Math.min(nz - 1, Math.floor((sz + LAND_R - z0) / TC));
-      for (let iz = az; iz <= bz; iz++) {
-        const dz = z0 + iz * TC - sz, dz2 = dz * dz;
-        for (let ix = ax; ix <= bx; ix++) {
-          const dx = x0 + ix * TC - sx, d = dx * dx + dz2;
-          if (d > R2) continue;
-          const k = iz * nx + ix;
-          if (d < d1[k]) {
-            if (j1[k] >= 0 && Math.abs(j - j1[k]) > leg) { d2[k] = d1[k]; j2[k] = j1[k]; }
-            d1[k] = d; j1[k] = j;
-          } else if (d < d2[k] && Math.abs(j - j1[k]) > leg) { d2[k] = d; j2[k] = j; }
+    const leg = Math.round(30 / track.ds), xe = x0 + (nx - 1) * TC, ze = z0 + (nz - 1) * TC;
+    // the nearest road point to every corner (and the nearest of another stretch): every sixth
+    // sample out to LAND_R, then every second one close to the road, where it matters (a third
+    // of the work, so pieces built during the endless shift don't stall a phone)
+    const splat = (step, rad) => {
+      const r2 = rad * rad;
+      for (let j = 0; j < track.n; j += step) {
+        const sx = track.x[j], sz = track.z[j];
+        if (sx < x0 - rad || sx > xe + rad || sz < z0 - rad || sz > ze + rad) continue;
+        const az = Math.max(0, Math.ceil((sz - rad - z0) / TC)), bz = Math.min(nz - 1, Math.floor((sz + rad - z0) / TC));
+        for (let iz = az; iz <= bz; iz++) {
+          const dz = z0 + iz * TC - sz, dz2 = dz * dz, wx = Math.sqrt(Math.max(0, r2 - dz2));
+          const ax = Math.max(0, Math.ceil((sx - wx - x0) / TC)), bx = Math.min(nx - 1, Math.floor((sx + wx - x0) / TC));
+          for (let ix = ax; ix <= bx; ix++) {
+            const dx = x0 + ix * TC - sx, d = dx * dx + dz2;
+            const k = iz * nx + ix;
+            if (d < d1[k]) {
+              if (j1[k] >= 0 && Math.abs(j - j1[k]) > leg) { d2[k] = d1[k]; j2[k] = j1[k]; }
+              d1[k] = d; j1[k] = j;
+            } else if (d < d2[k] && Math.abs(j - j1[k]) > leg) { d2[k] = d; j2[k] = j; }
+          }
         }
       }
+    };
+    splat(6, LAND_R);
+    splat(2, NEAR_R);
+    // the cells this piece owns (the road nearest to the cell is in this piece), and the corners
+    // it needs: theirs (1) and the next ones round them, for the slope of the land (2)
+    const own = new Uint8Array(N), need = new Uint8Array(N);
+    for (let iz = 0; iz < nz - 1; iz++) for (let ix = 0; ix < nx - 1; ix++) {
+      const a = iz * nx + ix, b = a + 1, c = a + nx, d = c + 1;
+      let o = a;
+      if (d1[b] < d1[o]) o = b;
+      if (d1[c] < d1[o]) o = c;
+      if (d1[d] < d1[o]) o = d;
+      if (j1[o] < 0 || sampleChunk[j1[o]] !== ci) continue;
+      own[a] = 1; need[a] = need[b] = need[c] = need[d] = 1;
+    }
+    for (let k = 0; k < N; k++) if (need[k] & 1) {
+      const ix = k % nx;
+      if (ix > 0) need[k - 1] |= 2;
+      if (ix < nx - 1) need[k + 1] |= 2;
+      if (k >= nx) need[k - nx] |= 2;
+      if (k + nx < N) need[k + nx] |= 2;
     }
     // heights, colours and which corners are by the road or over the sea
     const hgt = new Float32Array(N), flag = new Uint8Array(N); // 1: by the road, 2: sea, 4: no road near
-    const col = new Float32Array(N * 3), _c = new THREE.Color();
+    const col = new Float32Array(N * 3);
+    const alongOf = (i, vx, vz) => (vx - track.x[i]) * Math.sin(track.h[i]) + (vz - track.z[i]) * Math.cos(track.h[i]);
     for (let k = 0; k < N; k++) {
+      if (!need[k]) continue;
       const j = j1[k];
       if (j < 0) { hgt[k] = baseY; flag[k] = 4; continue; }
       const vx = x0 + (k % nx) * TC, vz = z0 + Math.floor(k / nx) * TC;
       const da = Math.sqrt(d1[k]), e = track.hw[j] + track.walk[j];
-      let h = landHeight(j, da);
+      const th = track.h[j], side = (vx - track.x[j]) * -Math.cos(th) + (vz - track.z[j]) * Math.sin(th);
+      const along = alongOf(j, vx, vz), theme = pieceTheme[sampleChunk[j]];
+      let h = landHeight(j, da, along);
       if (j2[k] >= 0) {
         const db = Math.sqrt(d2[k]);
         const t = smooth01(0.5 + (da - db) / 14) * smooth01((da - e - VERGE - 1) / 3);
-        if (t > 0) h += (landHeight(j2[k], db) - h) * t;
+        if (t > 0) h += (landHeight(j2[k], db, alongOf(j2[k], vx, vz)) - h) * t;
       }
-      hgt[k] = h;
-      const th = track.h[j], side = (vx - track.x[j]) * -Math.cos(th) + (vz - track.z[j]) * Math.sin(th);
-      const along = (vx - track.x[j]) * Math.sin(th) + (vz - track.z[j]) * Math.cos(th);
+      // a corner under the road, kerb or pavement sinks below them, so the land reaches right
+      // under the verge and no gap opens at its outer edge
       const pastEnd = (j < 2 && along < 0) || (j > track.n - 3 && along > 0);
-      if (da < e + 0.5 && !pastEnd) flag[k] |= 1;
-      if (track.theme[j] === 3 && side > 0) flag[k] |= 2;
-      const [gc, fc] = themeCols[track.theme[j]];
-      const n = Math.sin(vx * 0.11 + vz * 0.07) * Math.sin(vz * 0.13 - vx * 0.05) * 0.05;
-      _c.copy(gc).lerp(fc, smooth01((da - flatTo(j)) / 5)).multiplyScalar(1 + n);
-      col[k * 3] = _c.r; col[k * 3 + 1] = _c.g; col[k * 3 + 2] = _c.b;
+      if (da < e + 0.5 && !pastEnd) { h = roadY(j, along) - 0.4; flag[k] |= 1; }
+      hgt[k] = h;
+      if (theme === 3 && side > 0) flag[k] |= 2;
+      const gc = themeCols[theme][0], fc = themeCols[theme][1];
+      const n = 1 + Math.sin(vx * 0.11 + vz * 0.07) * Math.sin(vz * 0.13 - vx * 0.05) * 0.05, f = smooth01((da - flatTo(j)) / 5);
+      col[k * 3] = (gc.r + (fc.r - gc.r) * f) * n; col[k * 3 + 1] = (gc.g + (fc.g - gc.g) * f) * n; col[k * 3 + 2] = (gc.b + (fc.b - gc.b) * f) * n;
     }
     // the cells this piece owns
     const pos = [], nor = [], cols = [], idx = [], map = new Int32Array(N).fill(-1);
@@ -197,10 +229,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     };
     for (let iz = 0; iz < nz - 1; iz++) for (let ix = 0; ix < nx - 1; ix++) {
       const a = iz * nx + ix, b = a + 1, c = a + nx, d = c + 1;
-      if ((flag[a] | flag[b] | flag[c] | flag[d]) !== 0) continue;
-      let o = a;
-      for (const k of [b, c, d]) if (d1[k] < d1[o]) o = k;
-      if (chunkOf(j1[o]) !== ci) continue;
+      if (!own[a] || ((flag[a] | flag[b] | flag[c] | flag[d]) & 6) !== 0 || (flag[a] & flag[b] & flag[c] & flag[d] & 1)) continue;
       const va = vert(a), vb = vert(b), vc = vert(c), vd = vert(d);
       idx.push(va, vc, vb, vb, vc, vd);
     }
@@ -215,7 +244,14 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     return mesh;
   }
 
+  /** Builds piece ci at once. */
   function buildChunk(ci) {
+    const it = chunkSteps(ci);
+    for (;;) { const r = it.next(); if (r.done) return r.value; }
+  }
+  // the same in small steps (it pauses after each part and each house or tree), so the endless
+  // shift can spread a piece over several frames instead of stalling one
+  function* chunkSteps(ci) {
     const i0 = Math.round((ci * CHUNK) / track.ds), i1 = Math.min(track.n - 1, Math.round(((ci + 1) * CHUNK) / track.ds));
     const s0 = i0 * track.ds, s1 = i1 * track.ds;
     const theme = track.theme[Math.min(track.n - 1, Math.round((i0 + i1) / 2))];
@@ -248,8 +284,10 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       g.add(mesh);
     }
 
+    yield;
     const land = ground(ci);
     if (land) g.add(land);
+    yield;
 
     // ---- kerb, pavement and the ground beyond, both sides
     const m = B.matte;
@@ -277,17 +315,20 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       if ((a.surf === SURF.asphalt || a.surf === SURF.wet) && Math.floor(i / 2) % 3 === 0 && a.hw < 7) {
         const A = [a.x - a.rx * 0.09, a.y + 0.02, a.z - a.rz * 0.09], Bq = [a.x + a.rx * 0.09, a.y + 0.02, a.z + a.rz * 0.09];
         const C = [b.x + b.rx * 0.09, b.y + 0.02, b.z + b.rz * 0.09], D = [b.x - b.rx * 0.09, b.y + 0.02, b.z - b.rz * 0.09];
-        m.quad(A, D, C, Bq, isNight ? 0xc9ceea : 0xf5f3ee);
+        m.quad(A, Bq, C, D, isNight ? 0xc9ceea : 0xf5f3ee);
       }
     }
 
+    yield;
     // ---- road details: a zebra crossing now and then, manhole covers, a drain at the kerb
     {
       const mm = B.matte;
       const busy = (sa, rad) => track.feats.some((f) => (f.t === "obst" || f.t === "gate" || f.t === "bump" || f.t === "deliver") && Math.abs(f.s - sa) < rad + (f.t === "gate" ? 3 : 0));
       const dr = rng(seed * 53 + ci * 17 + 3);
       const crossAt = ci % 4 === 1 ? s0 + 14 + dr() * 10 : -1;
-      const okSurf = (a) => a.surf === SURF.asphalt || a.surf === SURF.wet || a.surf === SURF.cobble || a.surf === SURF.bricks;
+      // flat covers would stick out of a steep road at one edge, so they only go where it is fairly level
+      const steep = (i) => Math.abs(track.y[Math.min(track.n - 1, i + 1)] - track.y[Math.max(0, i - 1)]) / (2 * track.ds) > 0.035;
+      const okSurf = (a, i) => (a.surf === SURF.asphalt || a.surf === SURF.wet || a.surf === SURF.cobble || a.surf === SURF.bricks) && !steep(i);
       if (crossAt > 0 && crossAt + 4 < s1) {
         const i = Math.round(crossAt / track.ds), a = at(i), b = at(i + 3);
         if (a.surf === SURF.asphalt || a.surf === SURF.wet) if (Math.abs(a.k) < 0.006 && !busy(crossAt, 7) && a.hw < 7) {
@@ -295,21 +336,21 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
           for (let j = 0; j < n; j++) {
             const d = -a.hw + 0.45 + (j + 0.5) * ((a.hw * 2 - 0.9) / n), w = 0.24;
             const P = (p, dd) => [p.x + p.rx * dd, p.y + 0.02, p.z + p.rz * dd];
-            mm.quad(P(a, d - w), P(b, d - w), P(b, d + w), P(a, d + w), c);
+            mm.quad(P(a, d - w), P(a, d + w), P(b, d + w), P(b, d - w), c);
           }
         }
       }
       for (let k = 0; k < 2; k++) {
         const sm = s0 + 6 + dr() * (CHUNK - 12);
         const a = at(Math.round(sm / track.ds));
-        if (!okSurf(a) || busy(sm, 5) || dr() < 0.35) continue;
+        if (!okSurf(a, Math.round(sm / track.ds)) || busy(sm, 5) || dr() < 0.35) continue;
         const dd = (dr() - 0.5) * a.hw * 1.0;
         const x = a.x + a.rx * dd, z = a.z + a.rz * dd;
         mm.add(G.cyl(0.4, 0.4, 0.03, 12), isNight ? 0x39405a : 0x666b7e, { x, y: a.y + 0.02, z, ao: 0 });
         mm.add(G.cyl(0.3, 0.3, 0.035, 12), isNight ? 0x2a3048 : 0x555a6c, { x, y: a.y + 0.03, z, ao: 0 });
       }
       for (let sm = s0 + 9 + dr() * 14; sm < s1 - 2; sm += 30 + dr() * 20) {
-        const a = at(Math.round(sm / track.ds)); if (!okSurf(a) || busy(sm, 4)) continue;
+        const a = at(Math.round(sm / track.ds)); if (!okSurf(a, Math.round(sm / track.ds)) || busy(sm, 4)) continue;
         const side = dr() < 0.5 ? -1 : 1, d = (a.hw - 0.22) * side;
         const t = { x: a.x + a.rx * d, y: a.y + 0.025, z: a.z + a.rz * d, ry: a.h };
         mm.add(G.hard(0.3, 0.02, 0.7), isNight ? 0x1e2340 : 0x4a4f62, { ...t, ao: 0 });
@@ -345,7 +386,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     if (ci === 0 && !lazy) { const p = at(Math.round(9 / track.ds)); B.push({ x: p.x, y: p.y, z: p.z, ry: p.h + Math.PI }); P.startArch(B, p.hw, p.walk); B.pop(); }
 
     // ---- houses, trees and street furniture along both sides
-    for (const side of [-1, 1]) scenery(B, r, i0, i1, side, theme);
+    for (const side of [-1, 1]) yield* scenery(B, r, i0, i1, side, theme);
 
     for (const k of ["matte", "gloss", "metal", "glass", "glow", "light"]) {
       const b = B[k];
@@ -355,13 +396,14 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       mesh.receiveShadow = k === "matte";
       if (k === "glass" || k === "light") mesh.renderOrder = 1;
       g.add(mesh);
+      yield;
     }
     group.add(g);
     return g;
   }
   const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: true, toneMapped: false });
 
-  function scenery(B, r, i0, i1, side, theme) {
+  function* scenery(B, r, i0, i1, side, theme) {
     const name = THEMES[theme];
     const dens = Q.scenery;
     const sea = theme === 3 && side === 1;
@@ -369,6 +411,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     const end = i1 * track.ds;
     let lampAt = Math.ceil(s / 24) * 24 + (side > 0 ? 12 : 0);
     while (s < end) {
+      yield;
       const i = Math.round(s / track.ds), p = at(i);
       const e = p.hw + p.walk;
       // how much room there is on this side of a bend (the inside is squeezed)
@@ -440,6 +483,10 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     else { B.matte.add(G.box(1.3, 0.9, 1.1, 0.12, 2), 0xfffaf0, { x: -0.5, y: 1.35, ao: 0.15 }); B.matte.add(G.box(1.5, 0.1, 1.3, 0.04), c, { x: -0.5, y: 1.85, ao: 0 }); }
   }
 
+  let waterY = 1e9, lastT = 0, job = null;
+  const finishJob = () => { if (!job) return; for (;;) { const r = job.it.next(); if (r.done) { chunks[job.ci] = r.value; break; } } job = null; };
+  // seconds since the last update, from the clock (update() is given no time step)
+  const dtOf = () => { const t = performance.now() / 1000, d = lastT ? Math.min(0.1, t - lastT) : 0; lastT = t; return d; };
   const world = {
     group, baseY, base, chunks,
     /** Keeps the pieces near the rider built (and, in the endless shift, removes those far behind). */
@@ -447,16 +494,33 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       base.position.x = cam.x; base.position.z = cam.z;
       if (!lazy) return;
       const c = Math.floor(s / CHUNK);
-      let built = 0;
-      for (let i = Math.max(0, c - 2); i <= Math.min(nChunks - 1, c + 7); i++) if (!chunks[i] && built < 1) { chunks[i] = buildChunk(i); built++; }
+      // the endless shift climbs and dips: the sea keeps a metre below the lowest road in sight
+      if (hasSea) {
+        const ia = clamp(Math.round((s - 40) / track.ds), 0, track.n - 1), ib = clamp(Math.round((s + 320) / track.ds), 0, track.n - 1);
+        let lo = Infinity;
+        for (let i = ia; i <= ib; i += 4) lo = Math.min(lo, track.y[i]);
+        const want = Math.min(-1.0, lo - 1.0);
+        base.position.y = waterY = waterY > 1e8 ? want : waterY + (want - waterY) * Math.min(1, dtOf() * 0.6);
+      }
+      // one piece at a time, a few milliseconds of it per frame
+      if (!job) for (let i = Math.max(0, c - 2); i <= Math.min(nChunks - 1, c + 7); i++) if (!chunks[i]) { job = { ci: i, it: chunkSteps(i) }; break; }
+      if (job) {
+        const t0 = performance.now(), budget = job.ci <= c ? 40 : 3;
+        for (;;) {
+          const r = job.it.next();
+          if (r.done) { chunks[job.ci] = r.value; job = null; break; }
+          if (performance.now() - t0 > budget) break;
+        }
+      }
       for (let i = Math.max(0, c - 12); i < c - 3; i++) if (chunks[i]) { disposeGroup(chunks[i]); group.remove(chunks[i]); chunks[i] = null; }
     },
     /** Builds everything now (routes), or the first stretch (endless). */
-    buildAll() { const n = lazy ? Math.min(nChunks, 8) : nChunks; for (let i = 0; i < n; i++) if (!chunks[i]) chunks[i] = buildChunk(i); },
+    buildAll() { finishJob(); const n = lazy ? Math.min(nChunks, 8) : nChunks; for (let i = 0; i < n; i++) if (!chunks[i]) chunks[i] = buildChunk(i); },
     /** Builds one more piece; returns false when all are there. For a loading bar. */
-    buildNext() { const n = lazy ? Math.min(nChunks, 8) : nChunks; for (let i = 0; i < n; i++) if (!chunks[i]) { chunks[i] = buildChunk(i); return i < n - 1; } return false; },
+    buildNext() { finishJob(); const n = lazy ? Math.min(nChunks, 8) : nChunks; for (let i = 0; i < n; i++) if (!chunks[i]) { chunks[i] = buildChunk(i); return i < n - 1; } return false; },
     progress() { const n = lazy ? Math.min(nChunks, 8) : nChunks; let c = 0; for (let i = 0; i < n; i++) if (chunks[i]) c++; return c / n; },
     dispose() {
+      job = null;
       for (const c of chunks) if (c) disposeGroup(c);
       group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
       baseMat.dispose();

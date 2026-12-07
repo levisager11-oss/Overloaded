@@ -493,7 +493,7 @@ export function buildBike(bike, paint, jersey, mats, mk) {
     fm.add(bandGeo(S.rf + 0.035, 0.032, 0.012, 1.85, 16, -0.05), acc, { y: S.rf, z: S.front, rz: PI / 2, ao: 0 });
     rearLight(m, gl, [0, S.rr + Math.sin(2.7) * (S.rr + 0.05), S.rear + Math.cos(2.7) * (S.rr + 0.05) - 0.01]);
     m.add(G.box(0.012, 0.075, Math.abs(bb[2] - S.rear) - 0.02, 0.012), acc, { x: CX - 0.022, y: bb[1] + 0.06, z: (bb[2] + S.rear) / 2 - 0.02, ao: 0 });
-    chain(x, -CX, [bb[1], bb[2]], 0.09, [bb2[1], bb2[2]], 0.09);
+    chain(x, -CX, [bb2[1], bb2[2]], 0.09, [bb[1], bb[2]], 0.09); // front cranks first, so it wraps round the outsides
     out.spare = { c: V(...bb2), R: 0.16, x: 0.145 };
     m.add(G.box(0.07, 0.02, 0.025, 0.008), DARKM, { y: cluster[1] - 0.19, z: cluster[2] - 0.14, ao: 0 });
     fg.add(G.box(0.07, 0.02, 0.025, 0.008), DARKM, { y: S.rf * 2 + 0.06, z: S.front - 0.01, ao: 0 });
@@ -510,6 +510,8 @@ export function buildBike(bike, paint, jersey, mats, mk) {
       if (withRing) {
         cb.add(gearGeo(0.088, 26, 0.009, 0.006, 5), METAL, { x: CX, ry: PI / 2, ao: 0 });
         cb.add(G.cyl(0.03, 0.03, 0.012, 10), DARKM, { x: CX, rz: PI / 2, ao: 0 });
+        // the tandem's timing chain runs to the front cranks on the left
+        if (out.spare) cb.add(gearGeo(0.088, 26, 0.009, 0.006), METAL, { x: -CX, ry: PI / 2, ao: 0 });
       } else cb.add(gearGeo(0.088, 26, 0.009, 0.006), METAL, { x: -CX, ry: PI / 2, ao: 0 });
       cb.add(G.cyl(0.016, 0.016, 0.2, 8), DARKM, { rz: PI / 2, ao: 0 });
       // arms: left points up at rest, right down

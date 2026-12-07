@@ -195,9 +195,11 @@ export function createSession(o) {
             if (dt > 0) cur.steer = damp(cur.steer, clamp(-dh / dt / 1.4, -1, 1), 6, dt); // steering, from how fast it turns
             cur.lean += (t.lean - cur.lean) * kk; cur.duck += (t.duck - cur.duck) * kk; cur.v = t.v; cur.pedal += t.v * dt; cur.wheel += t.v * dt; cur.down = t.down ? 1 : 0;
             cur.x += Math.sin(cur.h) * t.v * dt * 0.5; cur.z += Math.cos(cur.h) * t.v * dt * 0.5;   // keep rolling between messages
-            rr.pose(cur, dt);
             fake.roll += (t.roll - fake.roll) * kk; fake.pitch += (t.pitch - fake.pitch) * kk;
-            sv.sync(fake, dt);
+            // a courier far away would be a speck in the haze: skip drawing and animating it (it's a big model, phones notice)
+            const cp = eng.camera.position, far = (cur.x - cp.x) ** 2 + (cur.z - cp.z) ** 2 > 130 * 130;
+            rr.root.visible = !far;
+            if (!far) { rr.pose(cur, dt); sv.sync(fake, dt); }
             r.x = cur.x; r.z = cur.z;
           } };
         remotes.set(id, r);

@@ -187,10 +187,13 @@ export function createRider(look, mats, { shadows = true } = {}) {
       _qF.setFromRotationMatrix(_mF);
 
       // ---- arms: shoulder, elbow, a fist round the grip (or flailing while falling)
-      const grips = bk.gripsDuck && duck > 0.5 ? bk.gripsDuck : bk.grips;
+      // the racer's hands slide from the hoods down to the drops as the courier ducks
+      const dropK = bk.gripsDuck ? smooth((duck - 0.3) / 0.45) : 0;
       for (const side of [1, -1]) {
-        const g = side > 0 ? grips.L : grips.R;
-        _hp.copy(g.p); _hx.copy(g.ax); _hy.set(0, 1, 0);
+        const g = side > 0 ? bk.grips.L : bk.grips.R;
+        _hp.copy(g.p); _hx.copy(g.ax);
+        if (dropK > 0) { const gd = side > 0 ? bk.gripsDuck.L : bk.gripsDuck.R; _hp.lerp(gd.p, dropK); _hx.lerp(gd.ax, dropK).normalize(); }
+        _hy.set(0, 1, 0);
         if (bk.steerGrips) { _hp.applyMatrix4(_mF); _hx.applyQuaternion(_qF); _hy.applyQuaternion(_qF); }
         _hy.addScaledVector(_hx, -_hy.dot(_hx)).normalize();
         _hz.crossVectors(_hx, _hy);
