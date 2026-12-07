@@ -23,6 +23,20 @@ function speckle(g, s, r, n, a, b, alpha = 0.5, size = 2) {
   }
 }
 
+/** Soft blotches (wear, damp, patches) that wrap around the edges, so the repeat is harder to spot. */
+function blotches(g, s, r, n, rgb3, alpha, rad = 30) {
+  for (let i = 0; i < n; i++) {
+    const x = r() * s, y = r() * s, rr = rad * (0.5 + r()), a = alpha * (0.4 + r() * 0.6);
+    for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) {
+      const cx = x + ox, cy = y + oy;
+      if (cx < -rr || cx > s + rr || cy < -rr || cy > s + rr) continue;
+      const gr = g.createRadialGradient(cx, cy, 0, cx, cy, rr);
+      gr.addColorStop(0, `rgba(${rgb3},${a})`); gr.addColorStop(1, `rgba(${rgb3},0)`);
+      g.fillStyle = gr; g.fillRect(cx - rr, cy - rr, rr * 2, rr * 2);
+    }
+  }
+}
+
 /** One material per surface. The texture covers 4 × 4 metres. */
 export function roadMaterials(aniso = 4) {
   const r = rng(11);
@@ -31,6 +45,10 @@ export function roadMaterials(aniso = 4) {
     g.fillStyle = rgb(...base); g.fillRect(0, 0, s, s);
     speckle(g, s, r, 2600, 60, 150, 0.22, 2);
     speckle(g, s, r, 500, 170, 230, 0.2, 1.5);
+    blotches(g, s, r, 7, "40,44,64", 0.13, 44); blotches(g, s, r, 4, "200,205,225", 0.07, 36);
+    g.strokeStyle = "rgba(40,44,60,0.25)"; g.lineWidth = 1; // a hairline crack
+    g.beginPath(); let cx = r() * s * 0.5, cy = r() * s; g.moveTo(cx, cy);
+    for (let k = 0; k < 7; k++) { cx += 12 + r() * 14; cy += (r() - 0.5) * 16; g.lineTo(cx, cy); } g.stroke();
   };
   const cobble = (g, s) => {
     g.fillStyle = "#5d5a66"; g.fillRect(0, 0, s, s);
@@ -43,6 +61,7 @@ export function roadMaterials(aniso = 4) {
       g.fillStyle = "rgba(255,255,255,0.18)";
       roundRect(g, x * cell + ox + 4, y * cell + 3, cell - 10, cell * 0.3, cell * 0.14);
     }
+    blotches(g, s, r, 6, "70,66,84", 0.14, 40); blotches(g, s, r, 4, "255,246,225", 0.09, 40);
   };
   const bricks = (g, s) => {
     g.fillStyle = "#9c6f5a"; g.fillRect(0, 0, s, s);
@@ -54,6 +73,7 @@ export function roadMaterials(aniso = 4) {
       roundRect(g, x * bw + ox + 1.5, y * bh + 1.5, bw - 3, bh - 3, 3);
     }
     speckle(g, s, r, 500, 90, 140, 0.12, 2);
+    blotches(g, s, r, 6, "120,70,50", 0.13, 42); blotches(g, s, r, 4, "255,235,200", 0.1, 40);
   };
   const gravel = (g, s) => {
     g.fillStyle = "#d8c7a0"; g.fillRect(0, 0, s, s);

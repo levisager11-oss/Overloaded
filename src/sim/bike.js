@@ -17,7 +17,7 @@ export function createBike(stats = { speed: 1, handling: 1, hold: 1, seat: 0 }) 
     steer: 0, lean: 0, aLat: 0, aLon: 0,
     air: 0, vy: 0, hop: 0,       // height over the road and vertical speed
     down: 0, safe: 0,            // lying after a crash / can't crash right after one
-    onWalk: false, surf: 0, slope: 0, pedal: 0,
+    onWalk: false, surf: 0, slope: 0, pedal: 0, wheel: 0, // pedal: crank turn; wheel: distance rolled (both only to look at)
     // what the ride does to the stack this step
     push: 0, kickRoll: 0, kickPitch: 0, shake: 0,
     scrape: 0,
@@ -41,6 +41,7 @@ export function stepBike(b, track, input, dt, load, ev) {
   if (b.down > 0) {
     b.down -= dt;
     b.v = damp(b.v, 0, 5, dt);
+    b.wheel += b.v * dt;
     b.push = 0; b.aLon = 0; b.aLat = 0;
     move(b, track, dt);
     if (b.down <= 0) { // back on the wheels, in the road
@@ -80,6 +81,7 @@ export function stepBike(b, track, input, dt, load, ev) {
   b.push = -(b.aLat - held);
   b.shake = surf.shake * clamp(b.v / 9, 0, 1.3) + (b.onWalk ? 0.2 : 0);
   b.pedal += b.v * dt * (input.brake ? 0 : 1);
+  b.wheel += b.v * dt;
   move(b, track, dt, ev);
 }
 

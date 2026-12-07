@@ -11,7 +11,8 @@ import { SURF } from "../sim/track.js";
 import { rng, clamp } from "../util.js";
 
 export const CHUNK = 40;
-const CURB = 0.14, FLAT = 21;
+const CURB = 0.14, FLAT = 21, VERGE = 5.5, TC = 4, LAND_R = 100;
+const smooth01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const WALK_COL = [0xe6d9c3, 0xf0d9b8, 0x7cc85a, 0xc9ced8, 0xd8d2c4, 0x3a3f6a];
 const GROUND_COL = [0xd9ccb4, 0xe8cfa6, 0x66bb4e, 0xbfc5d0, 0x7fbf52, 0x2c3458];
 const FAR_COL = [0x7cc85a, 0x86cc5e, 0x66bb4e, 0x8fd0a0, 0x7fbf52, 0x2a4450];
@@ -39,10 +40,24 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
   for (let i = 0; i < track.n; i += 2) { const k = key(track.x[i], track.z[i]); let a = grid.get(k); if (!a) grid.set(k, (a = [])); a.push(i); }
   const placed = new Map(); // footprints of what stands already
   function roadClear(x, z, rad) {
+    let ia = -1, da = Infinity;
     for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) {
       const a = grid.get(key(x + gx * CELL, z + gz * CELL));
       if (!a) continue;
-      for (const i of a) { const dx = x - track.x[i], dz = z - track.z[i], need = track.hw[i] + track.walk[i] + rad; if (dx * dx + dz * dz < need * need) return false; }
+      for (const i of a) {
+        const dx = x - track.x[i], dz = z - track.z[i], d2 = dx * dx + dz * dz, need = track.hw[i] + track.walk[i] + rad;
+        if (d2 < need * need) return false;
+        if (d2 < da) { da = d2; ia = i; }
+      }
+    }
+    // not on the slope between two stretches of road at different heights (the land is not flat there)
+    if (ia >= 0) {
+      const leg = 30 / track.ds, near = Math.sqrt(da) + 7 + rad;
+      for (let gx = -2; gx <= 2; gx++) for (let gz = -2; gz <= 2; gz++) {
+        const a = grid.get(key(x + gx * CELL, z + gz * CELL));
+        if (!a) continue;
+        for (const i of a) if (Math.abs(i - ia) > leg && Math.abs(track.y[i] - track.y[ia]) > 0.25 && Math.hypot(x - track.x[i], z - track.z[i]) < near) return false;
+      }
     }
     return true;
   }
@@ -95,6 +110,111 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     return { x: track.x[i], y: track.y[i], z: track.z[i], h, rx: -Math.cos(h), rz: Math.sin(h), fx: Math.sin(h), fz: Math.cos(h), hw: track.hw[i], walk: track.walk[i], k: track.k[i], theme: track.theme[i], surf: track.surf[i] };
   }
 
+  // ---- the land beyond the verges: a height field on a 4 m grid. Every corner takes its height
+  // from the nearest road (flat beside it, then falling away), blended with the next road over
+  // where two stretches pass each other, so the land of a high stretch never covers a lower
+  // one. Each cell belongs to the piece whose road is nearest; cells by the road are left to
+  // the kerb, pavement and verge strips.
+  const chunkStart = (ci) => Math.round((ci * CHUNK) / track.ds);
+  function chunkOf(j) {
+    let c = clamp(Math.floor((j * track.ds) / CHUNK), 0, nChunks - 1);
+    while (c + 1 < nChunks && chunkStart(c + 1) <= j) c++;
+    while (c > 0 && chunkStart(c) > j) c--;
+    return c;
+  }
+  const themeCols = THEMES.map((_, t) => [new THREE.Color(GROUND_COL[t]), new THREE.Color(FAR_COL[t])]);
+  const landTop = (j) => track.y[j] + CURB - 0.12;
+  const flatTo = (j) => Math.max(FLAT, track.hw[j] + track.walk[j] + 18);
+  function landHeight(j, d) {
+    const top = landTop(j), flat = flatTo(j);
+    const fall = clamp((top - baseY) * 1.6, 8, LAND_R - 4 - flat);
+    return top + (baseY - top) * smooth01((d - flat) / fall);
+  }
+  function ground(ci) {
+    const i0 = chunkStart(ci), i1 = Math.min(track.n - 1, chunkStart(ci + 1));
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = i0; i <= i1; i++) { x0 = Math.min(x0, track.x[i]); x1 = Math.max(x1, track.x[i]); z0 = Math.min(z0, track.z[i]); z1 = Math.max(z1, track.z[i]); }
+    x0 = Math.floor((x0 - LAND_R) / TC) * TC; z0 = Math.floor((z0 - LAND_R) / TC) * TC;
+    const nx = Math.ceil((x1 + LAND_R - x0) / TC) + 1, nz = Math.ceil((z1 + LAND_R - z0) / TC) + 1, N = nx * nz;
+    const d1 = new Float32Array(N).fill(Infinity), d2 = new Float32Array(N).fill(Infinity);
+    const j1 = new Int32Array(N).fill(-1), j2 = new Int32Array(N).fill(-1);
+    const R2 = LAND_R * LAND_R, leg = Math.round(30 / track.ds), xe = x0 + (nx - 1) * TC, ze = z0 + (nz - 1) * TC;
+    // the nearest road point to every corner (and the nearest of another stretch)
+    for (let j = 0; j < track.n; j += 2) {
+      const sx = track.x[j], sz = track.z[j];
+      if (sx < x0 - LAND_R || sx > xe + LAND_R || sz < z0 - LAND_R || sz > ze + LAND_R) continue;
+      const ax = Math.max(0, Math.ceil((sx - LAND_R - x0) / TC)), bx = Math.min(nx - 1, Math.floor((sx + LAND_R - x0) / TC));
+      const az = Math.max(0, Math.ceil((sz - LAND_R - z0) / TC)), bz = Math.min(nz - 1, Math.floor((sz + LAND_R - z0) / TC));
+      for (let iz = az; iz <= bz; iz++) {
+        const dz = z0 + iz * TC - sz, dz2 = dz * dz;
+        for (let ix = ax; ix <= bx; ix++) {
+          const dx = x0 + ix * TC - sx, d = dx * dx + dz2;
+          if (d > R2) continue;
+          const k = iz * nx + ix;
+          if (d < d1[k]) {
+            if (j1[k] >= 0 && Math.abs(j - j1[k]) > leg) { d2[k] = d1[k]; j2[k] = j1[k]; }
+            d1[k] = d; j1[k] = j;
+          } else if (d < d2[k] && Math.abs(j - j1[k]) > leg) { d2[k] = d; j2[k] = j; }
+        }
+      }
+    }
+    // heights, colours and which corners are by the road or over the sea
+    const hgt = new Float32Array(N), flag = new Uint8Array(N); // 1: by the road, 2: sea, 4: no road near
+    const col = new Float32Array(N * 3), _c = new THREE.Color();
+    for (let k = 0; k < N; k++) {
+      const j = j1[k];
+      if (j < 0) { hgt[k] = baseY; flag[k] = 4; continue; }
+      const vx = x0 + (k % nx) * TC, vz = z0 + Math.floor(k / nx) * TC;
+      const da = Math.sqrt(d1[k]), e = track.hw[j] + track.walk[j];
+      let h = landHeight(j, da);
+      if (j2[k] >= 0) {
+        const db = Math.sqrt(d2[k]);
+        const t = smooth01(0.5 + (da - db) / 14) * smooth01((da - e - VERGE - 1) / 3);
+        if (t > 0) h += (landHeight(j2[k], db) - h) * t;
+      }
+      hgt[k] = h;
+      const th = track.h[j], side = (vx - track.x[j]) * -Math.cos(th) + (vz - track.z[j]) * Math.sin(th);
+      const along = (vx - track.x[j]) * Math.sin(th) + (vz - track.z[j]) * Math.cos(th);
+      const pastEnd = (j < 2 && along < 0) || (j > track.n - 3 && along > 0);
+      if (da < e + 0.5 && !pastEnd) flag[k] |= 1;
+      if (track.theme[j] === 3 && side > 0) flag[k] |= 2;
+      const [gc, fc] = themeCols[track.theme[j]];
+      const n = Math.sin(vx * 0.11 + vz * 0.07) * Math.sin(vz * 0.13 - vx * 0.05) * 0.05;
+      _c.copy(gc).lerp(fc, smooth01((da - flatTo(j)) / 5)).multiplyScalar(1 + n);
+      col[k * 3] = _c.r; col[k * 3 + 1] = _c.g; col[k * 3 + 2] = _c.b;
+    }
+    // the cells this piece owns
+    const pos = [], nor = [], cols = [], idx = [], map = new Int32Array(N).fill(-1);
+    const vert = (k) => {
+      if (map[k] >= 0) return map[k];
+      const ix = k % nx, iz = Math.floor(k / nx);
+      const hl = hgt[iz * nx + Math.max(0, ix - 1)], hr = hgt[iz * nx + Math.min(nx - 1, ix + 1)];
+      const hd = hgt[Math.max(0, iz - 1) * nx + ix], hu = hgt[Math.min(nz - 1, iz + 1) * nx + ix];
+      const gx = (hr - hl) / (2 * TC), gz = (hu - hd) / (2 * TC), il = 1 / Math.hypot(gx, 1, gz);
+      map[k] = pos.length / 3;
+      pos.push(x0 + ix * TC, hgt[k], z0 + iz * TC); nor.push(-gx * il, il, -gz * il); cols.push(col[k * 3], col[k * 3 + 1], col[k * 3 + 2]);
+      return map[k];
+    };
+    for (let iz = 0; iz < nz - 1; iz++) for (let ix = 0; ix < nx - 1; ix++) {
+      const a = iz * nx + ix, b = a + 1, c = a + nx, d = c + 1;
+      if ((flag[a] | flag[b] | flag[c] | flag[d]) !== 0) continue;
+      let o = a;
+      for (const k of [b, c, d]) if (d1[k] < d1[o]) o = k;
+      if (chunkOf(j1[o]) !== ci) continue;
+      const va = vert(a), vb = vert(b), vc = vert(c), vd = vert(d);
+      idx.push(va, vc, vb, vb, vc, vd);
+    }
+    if (!idx.length) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, mats.matte);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
   function buildChunk(ci) {
     const i0 = Math.round((ci * CHUNK) / track.ds), i1 = Math.min(track.n - 1, Math.round(((ci + 1) * CHUNK) / track.ds));
     const s0 = i0 * track.ds, s1 = i1 * track.ds;
@@ -128,6 +248,9 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       g.add(mesh);
     }
 
+    const land = ground(ci);
+    if (land) g.add(land);
+
     // ---- kerb, pavement and the ground beyond, both sides
     const m = B.matte;
     const walkC = WALK_COL[theme], groundC = GROUND_COL[theme], farC = FAR_COL[theme];
@@ -137,25 +260,60 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       for (const side of [-1, 1]) {
         const sea = theme === 3 && side === 1;
         const pt = (p, d, y) => [p.x + p.rx * d * side, p.y + y, p.z + p.rz * d * side];
-        const q = (d0, y0, d1, y1, col, sh = 1) => {
-          const A = pt(a, d0, y0), Bp = pt(b, d0, y0), C = pt(b, d1, y1), D = pt(a, d1, y1);
+        // a strip from o0 to o1 metres past the kerb (w0/w1: plus the pavement), each end at its own road width
+        const q = (o0, y0, o1, y1, col, sh = 1, w0 = 0, w1 = 0) => {
+          const ea = (o, w) => a.hw + o + w * a.walk, eb = (o, w) => b.hw + o + w * b.walk;
+          const A = pt(a, ea(o0, w0), y0), Bp = pt(b, eb(o0, w0), y0), C = pt(b, eb(o1, w1), y1), D = pt(a, ea(o1, w1), y1);
           if (side > 0) m.quad(A, D, C, Bp, col, sh); else m.quad(A, Bp, C, D, col, sh);
         };
-        q(a.hw, 0, a.hw, CURB, tint(walkC, -0.25));
-        q(a.hw, CURB, a.hw + 0.3, CURB, tint(walkC, -0.12), 1);
-        q(a.hw + 0.3, CURB, a.hw + a.walk, CURB, walkC, slab);
-        const e = a.hw + a.walk;
-        if (sea) { q(e, CURB, e + 2.2, CURB, 0xb9bfc9, slab); q(e + 2.2, CURB, e + 2.2, -2.5, 0x8f96a3); continue; }
-        const low = Math.max(baseY - a.y, -14);
-        q(e, CURB, FLAT, CURB - 0.04, groundC);
-        q(FLAT, CURB - 0.04, FLAT + 3, low, blend(groundC, farC, 0.5));
-        q(FLAT + 3, low, 95, low - 0.2, farC);
+        q(0, 0, 0, CURB, tint(walkC, -0.25));
+        q(0, CURB, 0.3, CURB, tint(walkC, -0.12), 1);
+        q(0.3, CURB, 0, CURB, walkC, slab, 0, 1);
+        if (sea) { q(0, CURB, 2.2, CURB, 0xb9bfc9, slab, 1, 1); q(2.2, CURB, 2.2, -2.5, 0x8f96a3, 1, 1, 1); continue; }
+        // the verge; the land beyond it is one height field (ground() above)
+        q(0, CURB, VERGE, CURB - 0.04, groundC, 1, 1, 1);
       }
       // the line down the middle of plain roads
       if ((a.surf === SURF.asphalt || a.surf === SURF.wet) && Math.floor(i / 2) % 3 === 0 && a.hw < 7) {
         const A = [a.x - a.rx * 0.09, a.y + 0.02, a.z - a.rz * 0.09], Bq = [a.x + a.rx * 0.09, a.y + 0.02, a.z + a.rz * 0.09];
         const C = [b.x + b.rx * 0.09, b.y + 0.02, b.z + b.rz * 0.09], D = [b.x - b.rx * 0.09, b.y + 0.02, b.z - b.rz * 0.09];
         m.quad(A, D, C, Bq, isNight ? 0xc9ceea : 0xf5f3ee);
+      }
+    }
+
+    // ---- road details: a zebra crossing now and then, manhole covers, a drain at the kerb
+    {
+      const mm = B.matte;
+      const busy = (sa, rad) => track.feats.some((f) => (f.t === "obst" || f.t === "gate" || f.t === "bump" || f.t === "deliver") && Math.abs(f.s - sa) < rad + (f.t === "gate" ? 3 : 0));
+      const dr = rng(seed * 53 + ci * 17 + 3);
+      const crossAt = ci % 4 === 1 ? s0 + 14 + dr() * 10 : -1;
+      const okSurf = (a) => a.surf === SURF.asphalt || a.surf === SURF.wet || a.surf === SURF.cobble || a.surf === SURF.bricks;
+      if (crossAt > 0 && crossAt + 4 < s1) {
+        const i = Math.round(crossAt / track.ds), a = at(i), b = at(i + 3);
+        if (a.surf === SURF.asphalt || a.surf === SURF.wet) if (Math.abs(a.k) < 0.006 && !busy(crossAt, 7) && a.hw < 7) {
+          const n = Math.floor(a.hw * 2 / 0.9), c = isNight ? 0xc9ceea : 0xf5f3ee;
+          for (let j = 0; j < n; j++) {
+            const d = -a.hw + 0.45 + (j + 0.5) * ((a.hw * 2 - 0.9) / n), w = 0.24;
+            const P = (p, dd) => [p.x + p.rx * dd, p.y + 0.02, p.z + p.rz * dd];
+            mm.quad(P(a, d - w), P(b, d - w), P(b, d + w), P(a, d + w), c);
+          }
+        }
+      }
+      for (let k = 0; k < 2; k++) {
+        const sm = s0 + 6 + dr() * (CHUNK - 12);
+        const a = at(Math.round(sm / track.ds));
+        if (!okSurf(a) || busy(sm, 5) || dr() < 0.35) continue;
+        const dd = (dr() - 0.5) * a.hw * 1.0;
+        const x = a.x + a.rx * dd, z = a.z + a.rz * dd;
+        mm.add(G.cyl(0.4, 0.4, 0.03, 12), isNight ? 0x39405a : 0x666b7e, { x, y: a.y + 0.02, z, ao: 0 });
+        mm.add(G.cyl(0.3, 0.3, 0.035, 12), isNight ? 0x2a3048 : 0x555a6c, { x, y: a.y + 0.03, z, ao: 0 });
+      }
+      for (let sm = s0 + 9 + dr() * 14; sm < s1 - 2; sm += 30 + dr() * 20) {
+        const a = at(Math.round(sm / track.ds)); if (!okSurf(a) || busy(sm, 4)) continue;
+        const side = dr() < 0.5 ? -1 : 1, d = (a.hw - 0.22) * side;
+        const t = { x: a.x + a.rx * d, y: a.y + 0.025, z: a.z + a.rz * d, ry: a.h };
+        mm.add(G.hard(0.3, 0.02, 0.7), isNight ? 0x1e2340 : 0x4a4f62, { ...t, ao: 0 });
+        for (let j = -1; j <= 1; j++) mm.add(G.hard(0.04, 0.025, 0.6), isNight ? 0x39405a : 0x777d90, { x: t.x + (a.rx * j * 0.08), y: t.y + 0.012, z: t.z + a.rz * j * 0.08, ry: a.h, ao: 0 });
       }
     }
 

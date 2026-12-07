@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { makeParcel } from "./parcelModels.js";
 import { Builder, G } from "./builder.js";
 import { PARCELS } from "../data/parcels.js";
+import { SHED_ANGLE } from "../sim/stack.js";
 import { clamp, hashStr, TAU } from "../util.js";
 
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -16,9 +17,17 @@ export function createStackView(root, mats, shadows = true) {
   root.add(group);
   const nodes = [];
   const jitter = (i, id, k) => ((hashStr(id + i * 7 + k) % 1000) / 1000 - 0.5);
+  // only to look at: each parcel shuffles a little on the one below, hops on bumps and shivers
+  // when the tower is about to go; a strap shows while the strap holds the tower
+  let lastRoll = 0, lastPitch = 0, t = 0, thump = 0, thumpV = 0, strapK = 0;
+  const jolts = [];
   return {
     group, nodes,
+    /** A knock from below (a bump, a landing, a kerb): it runs up the tower. */
+    jolt(power = 1) { jolts.push({ at: 0, power: clamp(power, 0, 1.5) }); thumpV -= 1.6 * power; },
     sync(stack, dt) {
+      dt = Math.min(dt, 0.05);
+      t += dt;
       const items = stack.items;
       let keep = 0;
       while (keep < nodes.length && keep < items.length && nodes[keep].item === items[keep]) keep++;
@@ -27,8 +36,17 @@ export function createStackView(root, mats, shadows = true) {
         const it = items[i], g = new THREE.Group(), mesh = makeParcel(it.id, mats, shadows);
         mesh.rotation.y = jitter(i, it.id, 1) * 0.5; mesh.position.x = jitter(i, it.id, 2) * 0.07; mesh.position.z = jitter(i, it.id, 3) * 0.05;
         g.add(mesh); group.add(g);
-        nodes.push({ item: it, g, mesh, pop: 0 });
+        nodes.push({ item: it, g, mesh, pop: 0, sx: 0, svx: 0, sz: 0, svz: 0, hop: 0, hopV: 0, strap: null });
+        if (dt > 0 && i === items.length - 1 && i > 0) thumpV -= 1.2; // a new parcel lands: the tower squats
       }
+      // how fast the tower swings (drives the shuffle of each parcel)
+      const rollV = dt > 0 ? clamp((stack.roll - lastRoll) / dt, -4, 4) : 0, pitchV = dt > 0 ? clamp((stack.pitch - lastPitch) / dt, -4, 4) : 0;
+      lastRoll = stack.roll; lastPitch = stack.pitch;
+      thumpV += (-220 * thump - 16 * thumpV) * dt; thump = clamp(thump + thumpV * dt, -0.12, 0.12);
+      for (const j of jolts) j.at += dt;
+      while (jolts.length && jolts[0].at > 1) jolts.shift();
+      const lean = Math.hypot(stack.roll, stack.pitch) / SHED_ANGLE, danger = clamp((lean - 0.68) / 0.32, 0, 1);
+      strapK = clamp(strapK + (stack.strap > 0 ? dt * 3 : -dt * 4), 0, 1);
       const H = Math.max(0.2, stack.H);
       let y = 0, px = 0, py = 0, pz = 0;
       for (let i = 0; i < nodes.length; i++) {
@@ -36,13 +54,36 @@ export function createStackView(root, mats, shadows = true) {
         const u = (y + p.h * 0.5) / H, k = Math.pow(u, 1.25);
         const rz = stack.roll * k * 1.15 + stack.flex * Math.sin(Math.PI * u) * 0.55;
         const rx = stack.pitch * k * 1.1 + stack.flex * Math.sin(Math.PI * u * 2) * 0.12;
+        // the shuffle: a damped spring pushed by the tower's swing, more near the top, less when strapped
+        const loose = (0.35 + 0.65 * u) * (1 - strapK * 0.75);
+        n.svx += (-260 * n.sx - 13 * n.svx - rollV * 2.2 * loose) * dt; n.sx = clamp(n.sx + n.svx * dt, -0.05, 0.05);
+        n.svz += (-260 * n.sz - 13 * n.svz + pitchV * 1.6 * loose) * dt; n.sz = clamp(n.sz + n.svz * dt, -0.04, 0.04);
+        // knocks reach each parcel a little later the higher it sits
+        for (const j of jolts) { const dl = 0.03 + u * 0.09; if (j.at >= dl && j.at - dt < dl) n.hopV += 1.5 * j.power * (0.5 + u); }
+        n.hopV += (-320 * n.hop - 18 * n.hopV) * dt - 9.8 * dt * (n.hop > 0 ? 1 : 0); n.hop = clamp(n.hop + n.hopV * dt, 0, 0.06);
+        if (n.hop <= 0 && n.hopV < 0) n.hopV = 0;
+        // close to tipping, the top parcels creep towards the drop and shiver
+        const creep = danger * u * u, shiver = danger * u * Math.sin(t * 47 + i * 2.1) * 0.012;
+        const side = Math.sign(stack.roll) * Math.min(1, Math.abs(stack.roll) / Math.max(0.01, Math.hypot(stack.roll, stack.pitch)));
+        const fwd = Math.sign(stack.pitch) * Math.min(1, Math.abs(stack.pitch) / Math.max(0.01, Math.hypot(stack.roll, stack.pitch)));
         n.g.position.set(px, py, pz);
-        n.g.rotation.set(rx, 0, rz);
+        n.g.rotation.set(rx + n.sz * 0.8, 0, rz - n.sx * 1.1);
         n.pop = Math.min(1, n.pop + dt * 2.6);
-        const e = elastic(n.pop), squash = 0.84 + 0.16 * clamp(it.cond, 0, 1);
-        n.mesh.scale.set(e * (2 - squash) ** 0.5, e * squash, e * (2 - squash) ** 0.5);
-        n.mesh.rotation.z = (1 - it.cond) * jitter(i, it.id, 4) * 0.5 + (it.slosh || 0) * 0.25;
-        const h = p.h * squash;
+        const e = elastic(n.pop), squash = 0.84 + 0.16 * clamp(it.cond, 0, 1), sq = 1 + thump * (0.4 + 0.6 * (1 - u));
+        n.mesh.scale.set(e * (2 - squash) ** 0.5 / Math.sqrt(sq), e * squash * sq, e * (2 - squash) ** 0.5 / Math.sqrt(sq));
+        n.mesh.position.y = n.hop;
+        n.mesh.position.x = jitter(i, it.id, 2) * 0.07 + n.sx - (creep * 0.07 * side) + shiver;
+        n.mesh.position.z = jitter(i, it.id, 3) * 0.05 + n.sz + creep * 0.05 * fwd;
+        n.mesh.rotation.z = (1 - it.cond) * jitter(i, it.id, 4) * 0.5 + (it.slosh || 0) * 0.25 - creep * 0.12 * side;
+        // the strap: two cords up the sides of every parcel, crossed over the top one
+        if (strapK > 0 && !n.strap) { n.strap = strapMesh(it.id, mats); n.g.add(n.strap); }
+        if (n.strap) {
+          n.strap.visible = strapK > 0.01;
+          const s = elastic(strapK);
+          n.strap.scale.set(s, squash * sq, s);
+          n.strap.children[0].visible = i === nodes.length - 1;
+        }
+        const h = p.h * squash * sq;
         px += -Math.sin(rz) * h; py += Math.cos(rz) * Math.cos(rx) * h; pz += Math.cos(rz) * Math.sin(rx) * h;
         y += p.h;
       }
@@ -53,6 +94,25 @@ export function createStackView(root, mats, shadows = true) {
     topWorld(out) { return group.localToWorld(out.copy(this.top)); },
     clear() { while (nodes.length) group.remove(nodes.pop().g); },
   };
+}
+
+const STRAP = 0xff7a2e, strapGeos = new Map();
+/** Orange cords beside a parcel (and, as the first child, a cross over its top). */
+function strapMesh(id, mats) {
+  let g = strapGeos.get(id);
+  if (!g) {
+    const p = PARCELS[id], half = p.w / 2 + 0.02, side = new Builder(), top = new Builder();
+    for (const s of [-1, 1]) side.add(G.box(0.035, p.h, 0.05, 0.012), STRAP, { x: s * half, y: p.h / 2, ao: 0 });
+    top.add(G.box(half * 2 + 0.035, 0.03, 0.05, 0.012), STRAP, { y: p.h + 0.012, ao: 0 });
+    top.add(G.box(0.05, 0.03, half * 2, 0.012), STRAP, { y: p.h + 0.014, ao: 0 });
+    top.add(G.cyl(0.04, 0.04, 0.035, 10), 0xffd43b, { y: p.h + 0.02, ao: 0 });
+    g = { side: side.build(), top: top.build() };
+    g.side.userData.shared = true; g.top.userData.shared = true;
+    strapGeos.set(id, g);
+  }
+  const m = new THREE.Mesh(g.side, mats.matte), t = new THREE.Mesh(g.top, mats.matte);
+  m.add(t);
+  return m;
 }
 
 // ------------------------------------------------------------------ dust, sparks, confetti

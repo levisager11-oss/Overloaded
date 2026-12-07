@@ -33,12 +33,14 @@ export function createSession(o) {
   const items = createItems(eng.scene, mats, run, shadows);
   const remotes = new Map();
 
-  const cam = { h: run.bike.h, H: 0, shake: 0, orbit: 0, x: 0, y: 0, z: 0, intro: 1.6, duck: 0, fov: 60 };
+  const cam = { h: run.bike.h, H: 0, shake: 0, orbit: 0, x: 0, y: 0, z: 0, intro: 1.6, duck: 0, fov: 60, t: 0, roll: 0 };
   const prev = { x: run.bike.x, y: run.bike.y, z: run.bike.z, h: run.bike.h };
   const b = run.bike;
-  let acc = 0, dustT = 0, fallSide = 1, finished = 0, bellCd = 0;
+  let acc = 0, dustT = 0, fallSide = 1, finished = 0, bellCd = 0, creakCd = 0;
   const say = (e) => o.onEvent?.(e);
-  const pose = { x: 0, y: 0, z: 0, h: 0, lean: 0, steer: 0, pedal: 0, duck: 0, v: 0, down: 0, fallSide: 1 };
+  const pose = { x: 0, y: 0, z: 0, h: 0, lean: 0, steer: 0, pedal: 0, wheel: 0, duck: 0, v: 0, down: 0, fallSide: 1, brake: 0, roll: 0, pitch: 0, danger: 0, air: 0 };
+  // when the simulation puts the bike back on the road after a crash, the picture glides there
+  const glide = { x: 0, z: 0, h: 0 };
 
   function onSim(e) {
     switch (e.t) {
@@ -50,9 +52,9 @@ export function createSession(o) {
         break;
       }
       case "strap": audio.strap(); particles.burst(b.x, b.y + 1.4, b.z, 16, [0xff8a3c, 0xffffff]); say({ t: "strap" }); break;
-      case "wall": case "curb": audio.thud(clamp(e.power / 5, 0.4, 1.2)); cam.shake = Math.max(cam.shake, 0.25); particles.dust(b.x, b.y, b.z, 5, DUST[b.surf] ?? DUST[0], 1.2); break;
-      case "land": audio.land(); cam.shake = Math.max(cam.shake, 0.2); particles.dust(b.x, b.y, b.z, 7, DUST[b.surf] ?? DUST[0], 1.4); break;
-      case "bump": audio.bump(e.kind); cam.shake = Math.max(cam.shake, 0.12 * e.power); break;
+      case "wall": case "curb": audio.thud(clamp(e.power / 5, 0.4, 1.2)); cam.shake = Math.max(cam.shake, 0.25); particles.dust(b.x, b.y, b.z, 5, DUST[b.surf] ?? DUST[0], 1.2); stackView.jolt(clamp(e.power / 6, 0.3, 1)); break;
+      case "land": audio.land(); cam.shake = Math.max(cam.shake, 0.2); particles.dust(b.x, b.y, b.z, 7, DUST[b.surf] ?? DUST[0], 1.4); stackView.jolt(1); break;
+      case "bump": audio.bump(e.kind); cam.shake = Math.max(cam.shake, 0.12 * e.power); stackView.jolt(clamp(0.4 * e.power, 0.25, 0.9)); break;
       case "duck": audio.duck(); break;
       case "ducked": audio.ducked(); say({ t: "ducked" }); break;
       case "gatehit": if (!e.head) { cam.shake = Math.max(cam.shake, 0.35); say({ t: "lost", n: e.n, why: "gate" }); } break;
@@ -95,10 +97,15 @@ export function createSession(o) {
     const tx = pose.x + Math.sin(a) * dist, tz = pose.z + Math.cos(a) * dist, ty = pose.y + up;
     cam.x = tx; cam.y = damp(cam.y || ty, ty, 8, dt); cam.z = tz;
     cam.shake = Math.max(0, cam.shake - dt * 2.4);
-    const sh = save.data.settings.shake ? cam.shake * cam.shake * 0.35 : 0;
-    eng.camera.position.set(cam.x + (Math.random() - 0.5) * sh, cam.y + (Math.random() - 0.5) * sh, cam.z + (Math.random() - 0.5) * sh);
+    cam.t += dt;
+    // shaking: a few quick waves, not noise, so it rattles without flickering
+    const sh = save.data.settings.shake ? cam.shake * cam.shake * 0.2 : 0, T = cam.t;
+    eng.camera.position.set(cam.x + (Math.sin(T * 37) + Math.sin(T * 23.3)) * sh, cam.y + (Math.sin(T * 41.7) + Math.sin(T * 29.1)) * sh, cam.z + (Math.sin(T * 33.1) + Math.sin(T * 19.7)) * sh);
     const lookUp = 1.25 + cam.H * (portrait ? 0.62 : 0.55), ahead = finished ? 0 : 4.5;
     eng.camera.lookAt(pose.x + Math.sin(cam.h) * ahead, pose.y + lookUp, pose.z + Math.cos(cam.h) * ahead);
+    // the camera leans a touch with the bike, which makes the bends feel faster
+    cam.roll = damp(cam.roll, finished || b.down > 0 ? 0 : clamp(-b.lean * 0.14, -0.05, 0.05), 3, dt);
+    if (Math.abs(cam.roll) > 1e-4) eng.camera.rotateZ(cam.roll);
     const fov = (portrait ? 74 : 57) + sp * sp * 7;
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov = damp(cam.fov, fov, 4, dt); eng.camera.fov = cam.fov; eng.camera.updateProjectionMatrix(); }
     eng.focusY = portrait ? 0.4 : 0.42;
@@ -122,13 +129,22 @@ export function createSession(o) {
         prev.x = b.x; prev.y = b.y + b.air; prev.z = b.z; prev.h = b.h;
         stepRun(run, inp);
         acc -= DT;
+        const jx = b.x - prev.x, jz = b.z - prev.z;
+        if (jx * jx + jz * jz > 0.36) { glide.x -= jx; glide.z -= jz; glide.h -= wrapAngle(b.h - prev.h); prev.x = b.x; prev.z = b.z; prev.h = b.h; }
         if (run.events.length) { for (const e of run.events) onSim(e); run.events.length = 0; }
       }
-      const al = acc / DT;
-      pose.x = lerp(prev.x, b.x, al); pose.y = lerp(prev.y, b.y + b.air, al); pose.z = lerp(prev.z, b.z, al);
-      pose.h = prev.h + wrapAngle(b.h - prev.h) * al;
-      pose.lean = b.lean; pose.steer = b.steer; pose.pedal = b.pedal; pose.duck = run.stack.duck; pose.v = b.v;
+      const al = acc / DT, gk = Math.exp(-5 * dt);
+      glide.x *= gk; glide.z *= gk; glide.h *= gk;
+      pose.x = lerp(prev.x, b.x, al) + glide.x; pose.y = lerp(prev.y, b.y + b.air, al); pose.z = lerp(prev.z, b.z, al) + glide.z;
+      pose.h = prev.h + wrapAngle(b.h - prev.h) * al + glide.h;
+      const st = run.stack;
+      pose.lean = b.lean; pose.steer = b.steer; pose.pedal = b.pedal; pose.wheel = b.wheel; pose.duck = st.duck; pose.v = b.v;
       pose.down = b.down > 0 ? 1 : 0; pose.fallSide = fallSide;
+      pose.brake = damp(pose.brake, inp.brake && b.v > 0.5 && !frozen ? 1 : 0, 10, dt);
+      pose.roll = st.roll; pose.pitch = st.pitch; pose.air = b.air;
+      pose.danger = damp(pose.danger, st.count ? clamp((Math.hypot(st.roll, st.pitch) / SHED_ANGLE - 0.45) / 0.5, 0, 1) : 0, 8, dt);
+      creakCd -= dt;
+      if (pose.danger > 0.72 && creakCd <= 0 && run.state === "riding") { audio.creak(pose.danger); creakCd = 0.55 + Math.random() * 0.5; }
       rider.pose(pose, dt);
       stackView.sync(run.stack, dt);
       items.update(dt, b.s);
@@ -169,12 +185,12 @@ export function createSession(o) {
         eng.scene.add(rr.root);
         const sv = createStackView(rr.stackRoot, mats, shadows);
         const fake = { items: [], roll: 0, pitch: 0, flex: 0, H: 0 };
-        const cur = { x: s.x, y: s.y, z: s.z, h: s.h, lean: 0, steer: 0, pedal: 0, duck: 0, v: 0, down: 0, fallSide: 1 };
+        const cur = { x: s.x, y: s.y, z: s.z, h: s.h, lean: 0, steer: 0, pedal: 0, wheel: 0, duck: 0, v: 0, down: 0, fallSide: 1 };
         r = { rider: rr, sv, fake, cur, to: s, ids: "", x: s.x, z: s.z,
           update(dt) {
             const t = r.to, kk = 1 - Math.exp(-12 * dt);
             cur.x += (t.x - cur.x) * kk; cur.y += (t.y - cur.y) * kk; cur.z += (t.z - cur.z) * kk; cur.h += wrapAngle(t.h - cur.h) * kk;
-            cur.lean += (t.lean - cur.lean) * kk; cur.duck += (t.duck - cur.duck) * kk; cur.v = t.v; cur.pedal += t.v * dt; cur.down = t.down ? 1 : 0;
+            cur.lean += (t.lean - cur.lean) * kk; cur.duck += (t.duck - cur.duck) * kk; cur.v = t.v; cur.pedal += t.v * dt; cur.wheel += t.v * dt; cur.down = t.down ? 1 : 0;
             cur.x += Math.sin(cur.h) * t.v * dt * 0.5; cur.z += Math.cos(cur.h) * t.v * dt * 0.5;   // keep rolling between messages
             rr.pose(cur, dt);
             fake.roll += (t.roll - fake.roll) * kk; fake.pitch += (t.pitch - fake.pitch) * kk;

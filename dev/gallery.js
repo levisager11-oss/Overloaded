@@ -36,4 +36,6 @@ eng.focusY = 0.5; eng.follow(cx, 0, cz); floor.visible = true; } else floor.visi
 eng.resize(true);
 function loop() { eng.resize(); eng.render(0.016); requestAnimationFrame(loop); }
 loop();
+window.__tris = () => { let n = 0; eng.scene.traverse((o) => { if (o.isMesh && o.visible) n += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); return Math.round(n); };
+window.__trisBy = () => { const o = {}; eng.scene.traverse((m) => { if (m.isMesh) { const k = Object.keys(mats).find((k) => mats[k] === m.material) || (m.material.map ? "road" : "other"); o[k] = (o[k] || 0) + Math.round((m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3); } }); return o; };
 window.__ready = true;
