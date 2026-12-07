@@ -101,7 +101,8 @@ export function createSession(o) {
     // shaking: a few quick waves, not noise, so it rattles without flickering
     const sh = save.data.settings.shake ? cam.shake * cam.shake * 0.2 : 0, T = cam.t;
     eng.camera.position.set(cam.x + (Math.sin(T * 37) + Math.sin(T * 23.3)) * sh, cam.y + (Math.sin(T * 41.7) + Math.sin(T * 29.1)) * sh, cam.z + (Math.sin(T * 33.1) + Math.sin(T * 19.7)) * sh);
-    const lookUp = 1.25 + cam.H * (portrait ? 0.62 : 0.55), ahead = finished ? 0 : 4.5;
+    // portrait results: only a strip above the card shows, so the camera aims at the courier's face, not the middle of the stack
+    const lookUp = 1.25 + cam.H * (portrait ? 0.62 - end * 0.4 : 0.55), ahead = finished ? 0 : 4.5;
     eng.camera.lookAt(pose.x + Math.sin(cam.h) * ahead, pose.y + lookUp, pose.z + Math.cos(cam.h) * ahead);
     // the camera leans a touch with the bike, which makes the bends feel faster
     cam.roll = damp(cam.roll, finished || b.down > 0 ? 0 : clamp(-b.lean * 0.14, -0.05, 0.05), 3, dt);
@@ -110,7 +111,7 @@ export function createSession(o) {
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov = damp(cam.fov, fov, 4, dt); eng.camera.fov = cam.fov; eng.camera.updateProjectionMatrix(); }
     eng.focusY = portrait ? 0.4 : 0.42;
     // landscape: the courier on the left, the card on the right. Portrait: the courier above the card.
-    const ox = portrait ? 0 : end * 0.21 * eng.w, oy = portrait ? end * 0.27 * eng.h : 0;
+    const ox = portrait ? 0 : end * 0.21 * eng.w, oy = portrait ? end * 0.31 * eng.h : 0;
     if (ox > 0.5 || oy > 0.5) eng.camera.setViewOffset(eng.w, eng.h, ox, oy, eng.w, eng.h);
     else if (eng.camera.view?.enabled) eng.camera.clearViewOffset();
   }
