@@ -33,8 +33,8 @@ function spoke(b, ax, ay, az, cx, cy, cz, r, col) {
 /** A bar from a to c with round ends. */
 function rodc(b, a, c, r, col, seg = 8) {
   b.rod(a, c, r, col, { seg });
-  b.add(G.sphere(r, 7, 5), col, { x: a[0], y: a[1], z: a[2], ao: 0 });
-  b.add(G.sphere(r, 7, 5), col, { x: c[0], y: c[1], z: c[2], ao: 0 });
+  b.add(G.sphere(r, 6, 4), col, { x: a[0], y: a[1], z: a[2], ao: 0 });
+  b.add(G.sphere(r, 6, 4), col, { x: c[0], y: c[1], z: c[2], ao: 0 });
 }
 
 /** A wheel in the y/z plane around its axle (x). */
@@ -101,12 +101,12 @@ function chain(b, x, c, rc, k, rk) {
 function saddle(b, at, col, kind, tilt = 0.06) {
   const L = kind === "race" ? 0.27 : kind === "bmx" ? 0.24 : 0.25, W = kind === "comfy" ? 0.11 : kind === "race" ? 0.07 : kind === "leather" ? 0.095 : 0.08;
   const pts = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12, w = W * (0.3 + 0.7 * Math.pow(Math.sin(Math.min(1, t * 1.35) * PI * 0.5), 1.6));
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8, w = W * (0.3 + 0.7 * Math.pow(Math.sin(Math.min(1, t * 1.35) * PI * 0.5), 1.6));
     pts.push([w, -L * 0.62 + t * L]);
   }
-  for (let i = 0; i <= 6; i++) { const a = (i / 6) * PI; pts.push([Math.cos(a) * W, L * 0.38 + Math.sin(a) * W * 0.45]); }
-  for (let i = 12; i >= 0; i--) pts.push([-pts[i][0], pts[i][1]]);
+  for (let i = 1; i < 5; i++) { const a = (i / 5) * PI; pts.push([Math.cos(a) * W, L * 0.38 + Math.sin(a) * W * 0.45]); }
+  for (let i = 8; i >= 0; i--) pts.push([-pts[i][0], pts[i][1]]);
   const geo = slabGeo(`saddle_${kind}`, pts, kind === "comfy" ? 0.07 : 0.05, 0.018, 3);
   b.add(geo, col, { x: at[0], y: at[1], z: at[2], rx: -PI / 2 + tilt, ao: 0.35 });
   // a seam around the side
@@ -232,7 +232,7 @@ export function buildBike(bike, paint, jersey, mats, mk) {
     fm.add(bandGeo(S.rf + 0.035, 0.032, 0.012, 1.85, 16, -0.05), acc, { y: S.rf, z: S.front, rz: PI / 2, ao: 0 });
     for (const s of [-1, 1]) { x.rod([s * 0.06, S.rr + 0.005, S.rear + 0.02], [s * 0.04, S.rr + Math.sin(1.9) * (S.rr + 0.045), S.rear + Math.cos(1.9) * (S.rr + 0.045)], 0.004, METAL); }
     const guardY = bb[1] + 0.035, guardZ = (bb[2] + S.rear) / 2;
-    m.add(G.box(0.012, 0.075, Math.abs(bb[2] - S.rear) - 0.02, 0.012, 2), acc, { x: CX - 0.022, y: guardY + 0.03, z: guardZ - 0.02, rx: -Math.atan2(S.rr - bb[1], bb[2] - S.rear) * 0.6, ao: 0 });
+    m.add(G.box(0.012, 0.075, Math.abs(bb[2] - S.rear) - 0.02, 0.012), acc, { x: CX - 0.022, y: guardY + 0.03, z: guardZ - 0.02, rx: -Math.atan2(S.rr - bb[1], bb[2] - S.rear) * 0.6, ao: 0 });
     m.add(halfDisc(0.115, 0.012, 14), acc, { x: CX - 0.022, y: bb[1] + 0.01, z: bb[2] + 0.005, rx: PI, ry: PI / 2, ao: 0 });
     // rear rack over the wheel
     const ry0 = S.rr + 0.43, rz0 = S.rear + 0.14, rz1 = S.rear - 0.2;
@@ -358,7 +358,7 @@ export function buildBike(bike, paint, jersey, mats, mk) {
     fg.add(G.cyl(0.04, 0.04, 0.08, 12), dk, { y: 0.3, z: fz, ao: 0 });
     for (const s of [-1, 1]) fm.add(bandGeo(S.rf + 0.035, 0.03, 0.012, 1.7, 14, 0.15), acc, { x: s * 0.4, y: S.rf, z: S.front, rz: PI / 2, ao: 0 });
     m.add(bandGeo(S.rr + 0.035, 0.032, 0.012, 2.15, 18, 0.95), acc, { y: S.rr, z: S.rear, rz: PI / 2, ao: 0 });
-    m.add(G.box(0.012, 0.075, Math.abs(bb[2] - S.rear) - 0.02, 0.012, 2), acc, { x: CX - 0.022, y: bb[1] + 0.06, z: (bb[2] + S.rear) / 2 - 0.02, ao: 0 });
+    m.add(G.box(0.012, 0.075, Math.abs(bb[2] - S.rear) - 0.02, 0.012), acc, { x: CX - 0.022, y: bb[1] + 0.06, z: (bb[2] + S.rear) / 2 - 0.02, ao: 0 });
     m.add(halfDisc(0.115, 0.012, 14), acc, { x: CX - 0.022, y: bb[1] + 0.01, z: bb[2] + 0.005, rx: PI, ry: PI / 2, ao: 0 });
     rearLight(m, gl, [0, S.rr + Math.sin(2.7) * (S.rr + 0.05), S.rear + Math.cos(2.7) * (S.rr + 0.05) - 0.01]);
     saddle(m, [0, seat[1] + 0.005, seat[2] - 0.01], DARK, "comfy", 0.03);
@@ -492,7 +492,7 @@ export function buildBike(bike, paint, jersey, mats, mk) {
     m.add(bandGeo(S.rr + 0.035, 0.032, 0.012, 2.15, 18, 0.95), acc, { y: S.rr, z: S.rear, rz: PI / 2, ao: 0 });
     fm.add(bandGeo(S.rf + 0.035, 0.032, 0.012, 1.85, 16, -0.05), acc, { y: S.rf, z: S.front, rz: PI / 2, ao: 0 });
     rearLight(m, gl, [0, S.rr + Math.sin(2.7) * (S.rr + 0.05), S.rear + Math.cos(2.7) * (S.rr + 0.05) - 0.01]);
-    m.add(G.box(0.012, 0.075, Math.abs(bb[2] - S.rear) - 0.02, 0.012, 2), acc, { x: CX - 0.022, y: bb[1] + 0.06, z: (bb[2] + S.rear) / 2 - 0.02, ao: 0 });
+    m.add(G.box(0.012, 0.075, Math.abs(bb[2] - S.rear) - 0.02, 0.012), acc, { x: CX - 0.022, y: bb[1] + 0.06, z: (bb[2] + S.rear) / 2 - 0.02, ao: 0 });
     chain(x, -CX, [bb[1], bb[2]], 0.09, [bb2[1], bb2[2]], 0.09);
     out.spare = { c: V(...bb2), R: 0.16, x: 0.145 };
     m.add(G.box(0.07, 0.02, 0.025, 0.008), DARKM, { y: cluster[1] - 0.19, z: cluster[2] - 0.14, ao: 0 });
