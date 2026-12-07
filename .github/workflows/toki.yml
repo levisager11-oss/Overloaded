@@ -1,8 +1,8 @@
-# Builds the game on every push to claude/lucid-ritchie-98gtz5 and puts it on Toki (https://www.playtoki.app).
+# Builds the game on every push to main and puts it on Toki (https://www.playtoki.app).
 name: Toki
 on:
   push:
-    branches: ["claude/lucid-ritchie-98gtz5"]
+    branches: ["main"]
   workflow_dispatch:
 permissions:
   contents: read

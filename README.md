@@ -51,5 +51,5 @@ balancing.
 ## Toki
 
 `toki.json` describes the game for Toki (texts, high-score lists, achievements, pictures).
-`.github/workflows/toki.yml` builds the game and puts it on Toki on every push to the game's
-branch, without a key: Toki accepts the upload because the game follows this repository.
+`.github/workflows/toki.yml` builds the game and puts it on Toki on every push to `main`,
+without a key: Toki accepts the upload because the game follows this repository.
