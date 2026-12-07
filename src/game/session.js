@@ -189,7 +189,9 @@ export function createSession(o) {
         r = { rider: rr, sv, fake, cur, to: s, ids: "", x: s.x, z: s.z,
           update(dt) {
             const t = r.to, kk = 1 - Math.exp(-12 * dt);
-            cur.x += (t.x - cur.x) * kk; cur.y += (t.y - cur.y) * kk; cur.z += (t.z - cur.z) * kk; cur.h += wrapAngle(t.h - cur.h) * kk;
+            cur.x += (t.x - cur.x) * kk; cur.y += (t.y - cur.y) * kk; cur.z += (t.z - cur.z) * kk;
+            const dh = wrapAngle(t.h - cur.h) * kk; cur.h += dh;
+            if (dt > 0) cur.steer = damp(cur.steer, clamp(-dh / dt / 1.4, -1, 1), 6, dt); // steering, from how fast it turns
             cur.lean += (t.lean - cur.lean) * kk; cur.duck += (t.duck - cur.duck) * kk; cur.v = t.v; cur.pedal += t.v * dt; cur.wheel += t.v * dt; cur.down = t.down ? 1 : 0;
             cur.x += Math.sin(cur.h) * t.v * dt * 0.5; cur.z += Math.cos(cur.h) * t.v * dt * 0.5;   // keep rolling between messages
             rr.pose(cur, dt);

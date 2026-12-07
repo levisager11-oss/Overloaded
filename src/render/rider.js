@@ -116,7 +116,7 @@ export function createRider(look, mats, { shadows = true } = {}) {
   const limb = (side, l, r) => bones[side > 0 ? B[l] : B[r]];
 
   const rider = {
-    root, tilt, stackRoot, carrier, look, stats, seatY, _dbg: { basePitch, duckAdd, legK },
+    root, tilt, stackRoot, carrier, look, stats, seatY,
     /**
      * Puts the figure into the pose of the simulation.
      * s: { x, y, z, h, lean, steer, pedal, wheel, duck, v, down, fallSide, brake, roll, pitch, danger, air }
@@ -129,7 +129,9 @@ export function createRider(look, mats, { shadows = true } = {}) {
       root.rotation.y = s.h;
       const fall = s.down > 0 ? Math.min(1, st.fall + dt * 5) : Math.max(0, st.fall - dt * 4);
       st.fall = fall;
-      tilt.rotation.z = lean + fall * 1.35 * (s.fallSide || 1);
+      // the cargo trike stands on three wheels: it hardly leans, its rider leans instead
+      const trike = look.bike === "cargo", bikeLean = trike ? lean * 0.15 : lean;
+      tilt.rotation.z = bikeLean + fall * 1.35 * (s.fallSide || 1);
       tilt.position.y = -fall * 0.05;
       st.brake = ease(st.brake, s.brake || 0, 8, dt);
       st.roll = ease(st.roll, s.roll || 0, 12, dt);
@@ -153,7 +155,7 @@ export function createRider(look, mats, { shadows = true } = {}) {
       // ---- torso: leans in to turns, bobs with the pedals, braces against the tower
       const breath = Math.sin(t * 2.1);
       const pT = basePitch + duck * duckAdd - st.brake * 0.14 * (1 - duck) - st.pitch * 0.35 + st.danger * 0.05 + breath * 0.014 * idle - fall * 0.25 - smooth(st.air / 0.5) * 0.08;
-      const rT = lean * 0.32 - st.roll * 0.5 + Math.sin(ang) * 0.035 * go;
+      const rT = lean * (trike ? 0.8 : 0.32) - st.roll * 0.5 + Math.sin(ang) * 0.035 * go;
       torso.rotation.set(pT, -steer * 0.07 + Math.sin(ang) * 0.03 * go, rT);
       torso.position.set(0, -duck * 0.08 - (1 - Math.cos(2 * ang)) * 0.005 * go + breath * 0.004 * idle, -st.brake * 0.04);
       pelvis.rotation.z = Math.sin(ang) * 0.025 * go;
@@ -161,7 +163,7 @@ export function createRider(look, mats, { shadows = true } = {}) {
       const worry = smooth((st.danger - 0.3) / 0.5);
       const lookT = -steer * 0.45 - Math.sign(st.roll) * 0.45 * worry + idle * (Math.sin(t * 0.53) * 0.35 + Math.sin(t * 1.31) * 0.1);
       st.look = ease(st.look, lookT, 5, dt);
-      headG.rotation.set(-pT * 0.85 + 0.12 - duck * 0.1 + idle * Math.sin(t * 0.71) * 0.05 + fall * 0.25, st.look, -(lean + rT) * 0.7 + idle * Math.sin(t * 0.4) * 0.05);
+      headG.rotation.set(-pT * 0.85 + 0.12 - duck * 0.1 + idle * Math.sin(t * 0.71) * 0.05 + fall * 0.25, st.look, -(bikeLean + rT) * 0.7 + idle * Math.sin(t * 0.4) * 0.05);
       // ---- face: smile, grit (danger), squint (ducking), gasp (falling or flying)
       const grit = worry * (1 - fall), squint = duck * (1 - fall) * (1 - worry * 0.5), gasp = Math.max(fall, smooth(st.air / 0.6) * 0.85);
       const sum = Math.max(1, grit + squint + gasp);

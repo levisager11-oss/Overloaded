@@ -362,8 +362,9 @@ const HATS = {
     b.add(G.box(0.03, 0.17, 0.02, 0.01), 0xe9b949, { y: rim + 0.11, z: r * 0.92, rx: -0.55, ao: 0 });
     for (let i = 0; i < 8; i++) { const a = (i / 8) * PI * 2; b.add(G.sphere(0.011, 6, 4), 0xfff1c0, { x: Math.sin(a) * r * 1.05, y: rim + 0.01, z: Math.cos(a) * r * 1.12 - 0.008, ao: 0 }); }
     b.add(G.box(0.03, 0.085, 0.022, 0.008), 0xaab2c2, { y: rim - 0.03, z: r * 1.02, rx: 0.1, ao: 0 });   // nose guard
-    for (const s of [-1, 1]) b.add(tubeGeo("horn", [[0.17, 0.11, 0], [0.25, 0.15, 0], [0.3, 0.24, 0.01], [0.3, 0.33, 0.03]], 0.034, 10, 7), 0xfff6ea, { sx: s, ao: 0.1 });
-    for (const s of [-1, 1]) b.add(G.cone(0.034, 0.07, 8), 0xfff6ea, { x: s * 0.3, y: 0.36, z: 0.035, rz: -s * 0.15, ao: 0 });
+    // horns out to the sides, curving up at the tips
+    for (const s of [-1, 1]) b.add(tubeGeo("horn2", [[0.16, 0.1, 0], [0.26, 0.12, 0.01], [0.34, 0.17, 0.03], [0.38, 0.26, 0.05]], 0.034, 10, 7), 0xfff6ea, { sx: s, ao: 0.1 });
+    for (const s of [-1, 1]) b.add(G.cone(0.034, 0.075, 8), 0xfff6ea, { x: s * 0.395, y: 0.296, z: 0.057, rz: -s * 0.42, ao: 0 });
     b.pop();
   },
   propeller: (b) => {
