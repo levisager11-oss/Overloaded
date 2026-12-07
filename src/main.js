@@ -17,6 +17,7 @@ import { BIKE_IDS } from "./data/bikes.js";
 import { worldAt } from "./sim/track.js";
 import { finish as finishRun } from "./sim/run.js";
 import { placeBike } from "./sim/bike.js";
+import { addParcel, recompute } from "./sim/stack.js";
 import { save, bookRide, sillyNow, allGold, medalOf, routeOpen } from "./game/save.js";
 import { toki } from "./game/toki.js";
 import { audio } from "./game/audio.js";
@@ -233,7 +234,8 @@ app.menuRoute = (id, open) => { if (open) menuRoute(id); };
 // ------------------------------------------------------------------ a ride
 const GRID = [[-1.2, 6], [1.2, 6], [-3.4, 6], [3.4, 6], [-1.2, 2.6], [1.2, 2.6], [-3.4, 2.6], [3.4, 2.6]];
 async function ride(ctx) {
-  if (G.busy) { G.next = ctx; return; }
+  // a second tap while a screen changes is ignored; a race that starts meanwhile waits its turn
+  if (G.busy) { if (ctx.kind === "race") G.next = ctx; return; }
   G.busy = true;
   audio.unlock();
   clearTimeout(routeTimer);
@@ -267,7 +269,7 @@ async function ride(ctx) {
   setTheme(lookAtS(startS));
   G.ctx = { ...ctx, plan, medals, seed };
   G.ses = createSession({ eng, mats, world: G.world, track: G.track, mode, kind: ctx.kind, seed, time, silly, look: save.data.look, startD, startS, onEvent: onRideEvent });
-  if (ctx.kind === "race") G.race = { others: new Map(), ends: 0, results: null, sendT: 0, bumpT: new Map(), startAt: performance.now() + (ctx.wait ?? 4000), waitT: 0 };
+  if (ctx.kind === "race") G.race = { others: new Map(), ends: 0, results: null, sendT: 0, bumpT: new Map(), startAt: (ctx.at ?? performance.now()) + (ctx.wait ?? 4000), waitT: 0 };
   else G.race = null;
   hud.show({ medals, kind: ctx.kind });
   hud.update(G.ses.view());
@@ -325,7 +327,8 @@ function rideFrame(dt, now) {
       else if (n <= 0) { hud.count(t("hud.go")); audio.count(true); ses.go(); counting = false; setTimeout(() => hud.count(""), 850); }
     }
   }
-  const inp = G.paused || G.done ? { steer: 0, brake: false, duck: false } : DEV && params.has("bot") ? bot(ses) : input.read(dt);
+  // paused in a race the world goes on: the courier brakes and waits
+  const inp = G.done ? { steer: 0, brake: false, duck: false } : G.paused ? { steer: 0, brake: true, duck: false } : DEV && params.has("bot") ? bot(ses) : input.read(dt);
   if (input.take("bell")) ses.bell();
   ses.update(dt, inp, counting);
   const v = ses.view();
@@ -375,7 +378,7 @@ function showResults() {
     const me = app.net.room?.me, list = G.race?.results;
     if (list && list.length) {
       ranks = list.map((p) => ({ name: p.name, count: p.count, cm: p.cm, done: p.done, me: p.id === me }));
-      extra = { win: list.length > 1 && list[0].id === me && list[0].done };
+      extra = { win: list.length > 1 && list[0].id === me && list[0].done && list[0].count > 0 };
     }
   }
   const b = bookRide(ctx.kind, ctx.routeId, r, extra);
@@ -397,9 +400,10 @@ function checkAch(r, ctx, extra) {
   give("collector", PARCEL_IDS.every((id) => d.seen[id]));
   give("fleet", BIKE_IDS.every((id) => d.owned.bike.includes(id)));
   if (r) {
-    give("five", r.count >= 5); give("ten", r.count >= 10); give("fifteen", r.count >= 15);
+    const one = r.mode === "endless" ? r.stats.bestBank : r.count;   // parcels handed over at once
+    give("five", one >= 5); give("ten", one >= 10); give("fifteen", one >= 15);
     give("clean", r.mode === "route" && r.why === "delivered" && r.count >= 5 && r.stats.dropped === 0);
-    give("limbo", r.stats.ducks >= 5 && r.count >= 6);
+    give("limbo", r.stats.ducks >= 5 && one >= 6);
     give("cat", r.delivered.some((it) => it.id === "cat"));
     give("cake", r.delivered.some((it) => it.id === "cake" && it.cond >= 0.95));
     give("tall4", r.cm >= 400);
@@ -442,7 +446,8 @@ async function toMenu(screen = "title", props) {
   nav("");
   hud.hide();
   endSession();
-  G.race = null; G.paused = false;
+  G.race = null; G.paused = false; G.next = null;
+  audio.duckMusic(false);
   enterMenu();
   nav(screen, props);
   menuFrame(0.016);
@@ -484,11 +489,13 @@ const net = createNet({
     } else {
       toki.room(null);
       if (G.scene === "menu" && G.screen.name === "online") nav("online", { error: err || "lost" }, true);
+      else if (G.scene === "ride" && G.race && !G.shown) hud.toast(t("net.lost"), "bad big");
     }
   },
   onStart(m) {
     const room = net.room, slot = room ? Math.max(0, room.players.findIndex((p) => p.id === room.me)) : 0;
-    ride({ kind: "race", routeId: m.route, seed: m.seed, wait: m.wait, slot });
+    // everyone counts down from the moment the start reached them, however long their city takes to build
+    ride({ kind: "race", routeId: m.route, seed: m.seed, wait: m.wait, slot, at: performance.now() });
   },
   onState(id, s) {
     if (G.scene !== "ride" || !G.race || !G.ses || id === net.room?.me) return;
@@ -594,7 +601,9 @@ window.addEventListener("contextmenu", (e) => { if (e.target.tagName !== "INPUT"
   loading.remove();
   window.__ready = true;
   if (DEV) {
-    window.__game = { G, app, eng, save, menu, nav, hud, jump: (s, d = 0) => { placeBike(G.ses.run.bike, G.track, s, d); G.ses.run.lastS = s; } };
+    window.__game = { G, app, eng, save, menu, nav, hud, jump: (s, d = 0) => { placeBike(G.ses.run.bike, G.track, s, d); G.ses.run.lastS = s; },
+      // pictures for the store page: a tall stack that holds still (strapped down for a long time)
+      give: (ids, steady = true) => { const st = G.ses.run.stack; for (const id of ids) addParcel(st, id); if (steady) { st.strap = 1e4; recompute(st); } } };
     const go = params.get("go");
     if (go) { const [kind, routeId] = go.split(":"); ride({ kind, routeId }); }
     const scr = params.get("screen");

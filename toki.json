@@ -1,0 +1,224 @@
+{
+  "title": "Overloaded",
+  "slug": "overloaded",
+  "description": "Ride a bike courier through a bright toy city with a wobbly tower of parcels on your back. Every pickup makes it taller and shakier: lean gently into corners, duck under bridges and deliver before it tips. Six districts with medals, an endless shift, a daily route and races with up to 8 friends.",
+  "description_de": "Fahr als Fahrradkurier durch eine bunte Spielzeugstadt, mit einem wackligen Paketturm auf dem Rücken. Jedes Paket macht ihn höher und wackliger: Leg dich sanft in die Kurven, duck dich unter Brücken durch und liefere ab, bevor er kippt. Sechs Viertel mit Medaillen, eine Endlosschicht, eine Tagesroute und Rennen mit bis zu 8 Freunden.",
+  "controls": "Arrow keys or A/D to steer, Up/W/Shift to duck, Down/S/Space to brake, B to ring the bell. On a phone: drag on the left to steer, buttons on the right to brake and duck.",
+  "controls_de": "Pfeiltasten oder A/D zum Lenken, Hoch/W/Shift zum Ducken, Runter/S/Leertaste zum Bremsen, B für die Klingel. Auf dem Handy: links ziehen zum Lenken, rechts die Knöpfe zum Bremsen und Ducken.",
+  "category": "racing",
+  "engine": "Three.js",
+  "version": "1.0",
+  "update_title": "Overloaded is here",
+  "notes": [
+    "Six districts to ride, from Old Town to the Night Shift, each with bronze, silver and gold",
+    "An endless shift and a new daily route every day",
+    "Race up to 8 friends on the same route and bump into their stacks",
+    "21 kinds of parcels to collect, from a fish tank to a wedding cake",
+    "Bikes, paint, jerseys, hats and bells in the garage"
+  ],
+  "cover_image": "cover.jpg",
+  "screenshots": [
+    "shots/1.jpg",
+    "shots/2.jpg",
+    "shots/3.jpg",
+    "shots/4.jpg"
+  ],
+  "score_order": "high",
+  "score_format": "points",
+  "multiplayer": true,
+  "max_players": 8,
+  "achievements": [
+    {
+      "id": "first",
+      "name": "First delivery",
+      "name_de": "Erste Zustellung",
+      "description": "Deliver your first parcel",
+      "description_de": "Stell dein erstes Paket zu",
+      "icon": "📦"
+    },
+    {
+      "id": "five",
+      "name": "High five",
+      "name_de": "Fünf auf einmal",
+      "description": "Deliver 5 parcels in one ride",
+      "description_de": "Stell in einer Fahrt 5 Pakete zu",
+      "icon": "✋"
+    },
+    {
+      "id": "ten",
+      "name": "Tower of ten",
+      "name_de": "Zehnerturm",
+      "description": "Deliver 10 parcels in one ride",
+      "description_de": "Stell in einer Fahrt 10 Pakete zu",
+      "icon": "🗼"
+    },
+    {
+      "id": "fifteen",
+      "name": "Skyscraper",
+      "name_de": "Wolkenkratzer",
+      "description": "Deliver 15 parcels in one ride",
+      "description_de": "Stell in einer Fahrt 15 Pakete zu",
+      "icon": "🏙️"
+    },
+    {
+      "id": "clean",
+      "name": "Not a scratch",
+      "name_de": "Kein Kratzer",
+      "description": "Finish a route with 5 parcels or more and drop none",
+      "description_de": "Beende eine Route mit mindestens 5 Paketen, ohne eins zu verlieren",
+      "icon": "✨"
+    },
+    {
+      "id": "gold",
+      "name": "Gold standard",
+      "name_de": "Goldstandard",
+      "description": "Win a gold medal",
+      "description_de": "Gewinne eine Goldmedaille",
+      "icon": "🥇"
+    },
+    {
+      "id": "gold6",
+      "name": "Golden city",
+      "name_de": "Goldene Stadt",
+      "description": "Win gold on all six routes",
+      "description_de": "Gewinne Gold auf allen sechs Routen",
+      "icon": "👑"
+    },
+    {
+      "id": "limbo",
+      "name": "Limbo",
+      "name_de": "Limbo",
+      "description": "Duck under 5 things in one ride with 6 parcels or more",
+      "description_de": "Duck dich in einer Fahrt mit mindestens 6 Paketen unter 5 Dingen durch",
+      "icon": "🙇"
+    },
+    {
+      "id": "cat",
+      "name": "Cat courier",
+      "name_de": "Katzenkurier",
+      "description": "Deliver the cat",
+      "description_de": "Stell die Katze zu",
+      "icon": "🐱"
+    },
+    {
+      "id": "cake",
+      "name": "Still in one piece",
+      "name_de": "Noch ganz",
+      "description": "Deliver the wedding cake undamaged",
+      "description_de": "Stell die Hochzeitstorte unversehrt zu",
+      "icon": "🎂"
+    },
+    {
+      "id": "tall4",
+      "name": "Four metres",
+      "name_de": "Vier Meter",
+      "description": "Deliver a stack 4 metres tall",
+      "description_de": "Stell einen 4 Meter hohen Stapel zu",
+      "icon": "📏"
+    },
+    {
+      "id": "shift",
+      "name": "Double shift",
+      "name_de": "Doppelschicht",
+      "description": "Hand over parcels 6 times in one endless shift",
+      "description_de": "Gib in einer Endlosschicht 6-mal Pakete ab",
+      "icon": "⏱️"
+    },
+    {
+      "id": "daily3",
+      "name": "Regular",
+      "name_de": "Stammkurier",
+      "description": "Ride the daily route 3 days in a row",
+      "description_de": "Fahr die Tagesroute 3 Tage in Folge",
+      "icon": "📅"
+    },
+    {
+      "id": "winner",
+      "name": "First home",
+      "name_de": "Zuerst im Ziel",
+      "description": "Win a race against friends",
+      "description_de": "Gewinne ein Rennen gegen Freunde",
+      "icon": "🏁"
+    },
+    {
+      "id": "collector",
+      "name": "Seen it all",
+      "name_de": "Alles gesehen",
+      "description": "Deliver every kind of parcel",
+      "description_de": "Stell jede Art von Paket zu",
+      "icon": "📚"
+    },
+    {
+      "id": "fleet",
+      "name": "Fleet",
+      "name_de": "Fuhrpark",
+      "description": "Own every bike",
+      "description_de": "Besitze jedes Fahrrad",
+      "icon": "🚲"
+    }
+  ],
+  "boards": [
+    {
+      "id": "",
+      "name": "Tallest stack (cm)",
+      "name_de": "Höchster Stapel (cm)"
+    },
+    {
+      "id": "oldtown",
+      "name": "Old Town",
+      "name_de": "Altstadt",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "market",
+      "name": "Market Street",
+      "name_de": "Marktgasse",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "park",
+      "name": "The Park",
+      "name_de": "Der Park",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "harbour",
+      "name": "Harbour",
+      "name_de": "Hafen",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "hills",
+      "name": "Hill Road",
+      "name_de": "Bergstrasse",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "night",
+      "name": "Night Shift",
+      "name_de": "Nachtschicht",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "endless",
+      "name": "Endless shift",
+      "name_de": "Endlosschicht",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "daily",
+      "name": "Daily route",
+      "name_de": "Tagesroute",
+      "score_order": "high",
+      "score_format": "points",
+      "day_list": true
+    }
+  ]
+}

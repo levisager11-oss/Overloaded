@@ -49,9 +49,11 @@ export function formatClock(sec) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 /** 4.25 m from centimetres. */
-export const formatHeight = (cm) => `${(cm / 100).toFixed(2)} m`;
+/** 4.25 m (4,25 m in German: the page's language is set by i18n.js). */
+export const formatHeight = (cm) => {
+  const s = (cm / 100).toFixed(2);
+  return `${typeof document !== "undefined" && document.documentElement.lang === "de" ? s.replace(".", ",") : s} m`;
+};
 
-/** The UTC day as 20261206. */
-export function utcDay(d = new Date()) {
-  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
-}
+/** The UTC day, counted from 1 January 1970 (so yesterday is always today - 1). */
+export const utcDay = (d = new Date()) => Math.floor(d.getTime() / 864e5);

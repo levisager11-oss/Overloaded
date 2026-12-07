@@ -38,7 +38,7 @@ export function createHud(app) {
     n.zone = el(".zone", null, n.knob);
     n.brake = el("button.pad", { html: ICON.hand }, t("hud.brake"));
     n.duck = el("button.pad.duck", { html: ICON.down }, t("hud.duckBtn"));
-    n.bell = el("button.pad.bell", { html: ICON.bell, "aria-label": "Bell" });
+    n.bell = el("button.pad.bell", { html: ICON.bell, "aria-label": t("garage.bell") });
     n.steerHint = el(".steerhint", { html: ICON.arrows }, t("hud.steer"));
     touchRoot.append(n.zone, el(".pads", null, n.bell, n.duck, n.brake), n.steerHint);
     input.bindTouch({ zone: n.zone, knob: n.knob, brakeBtn: n.brake, duckBtn: n.duck, bellBtn: n.bell });

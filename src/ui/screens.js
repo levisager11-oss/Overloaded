@@ -118,7 +118,7 @@ export function createScreens(app) {
       list.textContent = "";
       for (const id in SHOP[tab]) {
         const it = SHOP[tab][id], mine = owns(tab, id), color = tab === "paint" ? hex(PAINTS[id].hex) : tab === "jersey" ? hex(JERSEYS[id].hex) : "#e9eef5";
-        list.append(el(`button.item${id === sel ? ".on" : ""}${save.data.look[tab] === id ? ".worn" : ""}${mine ? "" : ".locked"}`, { on: { click: () => { audio.tab(); sel = id; preview[tab] = id; app.menuLook(preview); if (tab === "bell") audio.bell(id); draw(); } } },
+        list.append(el(`button.item${id === sel ? ".on" : ""}${save.data.look[tab] === id ? ".worn" : ""}${mine ? "" : ".locked"}`, { "aria-label": nameOf(tab, id) || t(`col.${id}`), on: { click: () => { audio.tab(); sel = id; preview[tab] = id; app.menuLook(preview); if (tab === "bell") audio.bell(id); draw(); } } },
           el(".dot", { style: `background:${color}`, html: dotIcon[tab] ? ICON[dotIcon[tab]] : "" }), nameOf(tab, id),
           mine ? null : el("span.price", null, it.need ? icon("lock") : [el("i.coin"), " ", it.price])));
       }
@@ -160,7 +160,7 @@ export function createScreens(app) {
   // ---------------------------------------------------------------- settings
   S.settings = (props = {}) => {
     const s = save.data.settings;
-    const slider = (key, onInput) => el("input", { type: "range", min: 0, max: 1, step: 0.05, value: s[key], on: { input: (e) => { s[key] = Number(e.target.value); save.write(); audio.volumes(); onInput?.(); } } });
+    const slider = (key, onInput) => el("input", { type: "range", min: 0, max: 1, step: 0.05, value: s[key], "aria-label": t(`set.${key}`), on: { input: (e) => { s[key] = Number(e.target.value); save.write(); audio.volumes(); onInput?.(); } } });
     const seg = (opts, cur, set) => { const box = el(".seg"); const draw = () => { box.textContent = ""; for (const [v, label] of opts) box.append(el(`button${cur() === v ? ".on" : ""}`, { on: { click: () => { audio.tab(); set(v); save.write(); draw(); } } }, label)); }; draw(); return box; };
     const back = props.from === "pause" ? () => app.pause(true) : () => app.nav("title");
     let sure = false; const reset = el("div");

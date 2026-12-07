@@ -21,7 +21,12 @@ export default {
 };
 
 const num = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
-const word = (v, max = 12) => (typeof v === "string" && /^[a-z0-9_]+$/.test(v) ? v.slice(0, max) : "");
+// names of parcels and bike parts: plain words, never one that every JavaScript object has ("constructor")
+const PROTO = new Set(Object.getOwnPropertyNames(Object.prototype));
+const word = (v, max = 12) => (typeof v === "string" && v.length <= max && /^[a-z][a-z0-9_]*$/.test(v) && !PROTO.has(v) ? v : "");
+const HELLO_MS = 15000;     // a socket that hasn't said hello by then is closed
+const MIN_RACE_S = 50;      // no route can be ridden faster than this
+const MAX_CM = 170;         // the tallest parcel, in centimetres
 function cleanName(v) {
   const s = String(typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 14);
   return s || "Courier";
@@ -32,8 +37,9 @@ function cleanLook(v) {
 }
 
 export class Room {
-  constructor(ctx) {
+  constructor(ctx, env) {
     this.ctx = ctx;
+    this.minRace = Number(env?.MIN_RACE_S ?? MIN_RACE_S);   // tests run with --var MIN_RACE_S:0
     this.room = null; this.loaded = false;
     this.rate = new Map();
   }
@@ -77,6 +83,11 @@ export class Room {
       return new Response(null, { status: 101, webSocket: client });
     };
     const room = await this.load();
+    // sockets that never said hello don't keep a room full or taken
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment();
+      if (a && !a.id && Date.now() - (a.at || 0) > HELLO_MS) await this.leave(ws, 4002);
+    }
     const open = this.ctx.getWebSockets().length;
     if (v !== VERSION) return refuse("old", true);
     if (create) {
@@ -89,7 +100,7 @@ export class Room {
       if (room.phase === "race") return refuse("running", true);
     }
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ id: 0 });
+    server.serializeAttachment({ id: 0, at: Date.now() });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -132,7 +143,7 @@ export class Room {
     }
     if (m.t === "start") {
       if (me.id !== room.host || room.phase !== "lobby") return;
-      room.phase = "race"; room.seed = (Math.random() * 2 ** 31) | 0; room.firstAt = 0; room.fins = {};
+      room.phase = "race"; room.seed = (Math.random() * 2 ** 31) | 0; room.firstAt = 0; room.fins = {}; room.startedAt = now;
       await this.store();
       await this.ctx.storage.setAlarm(Date.now() + RACE_MAX_MS);
       this.broadcast({ t: "start", route: room.route, seed: room.seed, wait: START_WAIT_MS });
@@ -140,7 +151,11 @@ export class Room {
     }
     if (m.t === "fin") {
       if (room.phase !== "race" || room.fins[me.id]) return;
-      room.fins[me.id] = { count: Math.round(num(m.count, 0, 99)), cm: Math.round(num(m.cm, 0, 5000)), points: Math.round(num(m.points, 0, 1e6)), time: num(m.time, 0, 3600) };
+      // what the relay can check: how long the race has really been running, and how tall that many parcels can be
+      const ridden = (now - (room.startedAt || now) - START_WAIT_MS) / 1000;
+      if (this.minRace > 0 && ridden < this.minRace) return;
+      const count = Math.round(num(m.count, 0, 99));
+      room.fins[me.id] = { count, cm: Math.round(num(m.cm, 0, count * MAX_CM)), points: Math.round(num(m.points, 0, 1e5)), time: Math.max(num(m.time, 0, 3600), ridden - 8) };
       if (!room.firstAt) {
         room.firstAt = now;
         await this.ctx.storage.setAlarm(now + AFTER_FIRST_S * 1000);
@@ -154,7 +169,7 @@ export class Room {
   /** The race is over: tallest delivered stack first, the faster courier on a tie. */
   async results(except) {
     const room = this.room;
-    const list = this.players(except).map((p) => { const f = room.fins[p.id]; return { id: p.id, name: p.name, done: !!f, count: f?.count ?? 0, cm: f?.cm ?? 0, points: f?.points ?? 0, time: f?.time ?? 0 }; });
+    const list = this.players(except).map((p) => { const f = room.fins[p.id]; return { id: p.id, name: p.name, done: !!f && f.count > 0, count: f?.count ?? 0, cm: f?.cm ?? 0, points: f?.points ?? 0, time: f?.time ?? 0 }; });
     list.sort((a, b) => (b.done - a.done) || (b.cm - a.cm) || (a.time - b.time));
     room.phase = "lobby"; room.fins = {}; room.firstAt = 0;
     await this.ctx.storage.deleteAlarm();

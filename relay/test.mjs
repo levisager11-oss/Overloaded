@@ -1,4 +1,5 @@
-// A quick check of the room rules. Start the relay locally first: npx wrangler dev --port 8787 --local
+// A quick check of the room rules. Start the relay locally first:
+//   npx wrangler dev --port 8787 --local --var MIN_RACE_S:0
 const U = "ws://localhost:8787";
 const open = (code, create, v = 1) => new Promise((res) => {
   const ws = new WebSocket(`${U}/room/${code}?create=${create}&v=${v}`, { headers: { Origin: "http://localhost:5199" } });
@@ -24,7 +25,7 @@ A.ws.send(JSON.stringify({ t: "route", id: "park" })); await wait(200); console.
 B.ws.send(JSON.stringify({ t: "start" })); await wait(200); console.log("start by non-host:", !!last(A, "start"));
 A.ws.send(JSON.stringify({ t: "start" })); await wait(200); console.log("start:", JSON.stringify(last(B, "start")), "phase", last(B, "room").phase);
 const L = await open("TEST", 0); await wait(300); console.log("join while racing:", JSON.stringify(L.log));
-A.ws.send(JSON.stringify({ t: "s", x: 1.5, y: 0, z: 3, h: 0.2, lean: 0.1, duck: 0, v: 9, roll: 0.05, pitch: 0, down: 0, items: ["box_m", "cake", "<x>"] })); await wait(200);
+A.ws.send(JSON.stringify({ t: "s", x: 1.5, y: 0, z: 3, h: 0.2, lean: 0.1, duck: 0, v: 9, roll: 0.05, pitch: 0, down: 0, items: ["box_m", "cake", "<x>", "constructor", "__proto__", "toString"] })); await wait(200);
 console.log("B got s:", JSON.stringify(last(B, "s")), "A echo:", !!last(A, "s"));
 A.ws.send(JSON.stringify({ t: "fin", count: 6, cm: 310, points: 500, time: 88.2 })); await wait(200);
 console.log("first:", JSON.stringify(last(B, "first")));

@@ -9,7 +9,7 @@ import { createRider } from "../render/rider.js";
 import { createStackView, createParticles, createItems } from "../render/rideView.js";
 import { BIKES, cleanLook } from "../data/bikes.js";
 import { PARCELS } from "../data/parcels.js";
-import { clamp, damp, lerp, wrapAngle } from "../util.js";
+import { clamp, damp, lerp, smooth, wrapAngle } from "../util.js";
 import { audio } from "./audio.js";
 import { save } from "./save.js";
 
@@ -83,11 +83,13 @@ export function createSession(o) {
     cam.H = damp(cam.H, st.H * (1 - st.duck * 0.45), 3, dt);
     cam.h += wrapAngle(pose.h - cam.h) * (1 - Math.exp(-(finished ? 1.2 : 4.2) * dt));
     cam.duck = damp(cam.duck, st.duck, 6, dt);
-    if (finished && run.result?.why === "delivered") cam.orbit += dt * 0.45;
+    // once the ride is over the camera swings round to the courier's face, beside the results card
+    const end = finished ? smooth((finished - 0.9) / 2.4) : 0;
+    cam.orbit = end * (0.5 - Math.PI + Math.sin(finished * 0.33) * 0.12);
     cam.intro = Math.max(0, cam.intro - dt * (frozen ? 0.5 : 1.4));
     const k = cam.intro * cam.intro;
     const sp = clamp(b.v / VMAX, 0, 1.3);
-    const dist = (portrait ? 6.9 + cam.H * 1.0 : 6.4 + cam.H * 0.62) + k * 6 - sp * 0.4;
+    const dist = (portrait ? 6.9 + cam.H * 1.0 : 6.4 + cam.H * 0.62) + k * 6 - sp * 0.4 + end * (portrait ? 0.8 : 1.2);
     const up = (portrait ? 3.1 + cam.H * 0.78 : 2.75 + cam.H * 0.56) + k * 3 - cam.duck * 0.35;
     const a = cam.h + Math.PI + cam.orbit + k * 1.2;
     const tx = pose.x + Math.sin(a) * dist, tz = pose.z + Math.cos(a) * dist, ty = pose.y + up;
@@ -100,6 +102,10 @@ export function createSession(o) {
     const fov = (portrait ? 74 : 57) + sp * sp * 7;
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov = damp(cam.fov, fov, 4, dt); eng.camera.fov = cam.fov; eng.camera.updateProjectionMatrix(); }
     eng.focusY = portrait ? 0.4 : 0.42;
+    // landscape: the courier on the left, the card on the right. Portrait: the courier above the card.
+    const ox = portrait ? 0 : end * 0.21 * eng.w, oy = portrait ? end * 0.27 * eng.h : 0;
+    if (ox > 0.5 || oy > 0.5) eng.camera.setViewOffset(eng.w, eng.h, ox, oy, eng.w, eng.h);
+    else if (eng.camera.view?.enabled) eng.camera.clearViewOffset();
   }
 
   const ses = {
@@ -183,7 +189,7 @@ export function createSession(o) {
         r.ids = ids;
         const old = r.fake.items, next = [];
         let H = 0;
-        (s.items || []).forEach((pid, i) => { if (!PARCELS[pid]) return; next.push(old[i] && old[i].id === pid ? old[i] : { id: pid, cond: 1, slosh: 0 }); H += PARCELS[pid].h; });
+        (s.items || []).forEach((pid, i) => { if (typeof pid !== "string" || !Object.hasOwn(PARCELS, pid)) return; next.push(old[i] && old[i].id === pid ? old[i] : { id: pid, cond: 1, slosh: 0 }); H += PARCELS[pid].h; });
         r.fake.items = next; r.fake.H = H;
       }
       return r;

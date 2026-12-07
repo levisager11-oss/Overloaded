@@ -15,7 +15,7 @@ export function createNet(h) {
   const net = {
     room: null,
     get on() { return !!ws && ws.readyState === 1; },
-    create() { open(randomCode(), true); },
+    create() { tries = 0; open(randomCode(), true); },
     join(code) { code = String(code).toUpperCase(); if (new RegExp(`^[${LETTERS}]{4}$`).test(code)) open(code, false); else h.onRoom(null, "none"); },
     leave() { closing = true; try { ws?.close(1000); } catch { /* gone already */ } ws = null; net.room = null; },
     send(m) { if (net.on) try { ws.send(JSON.stringify(m)); } catch { /* dropped */ } },

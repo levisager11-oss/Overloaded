@@ -37,6 +37,6 @@ export const DEFAULT_LOOK = { bike: "city", paint: "red", jersey: "orange", hat:
 /** A look that is safe to draw, whatever came over the network or out of an old save. */
 export function cleanLook(look) {
   const out = { ...DEFAULT_LOOK };
-  if (look && typeof look === "object") for (const k in out) if (typeof look[k] === "string" && SHOP[k][look[k]]) out[k] = look[k];
+  if (look && typeof look === "object") for (const k in out) if (typeof look[k] === "string" && Object.hasOwn(SHOP[k], look[k])) out[k] = look[k];
   return out;
 }

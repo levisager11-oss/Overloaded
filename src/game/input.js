@@ -46,7 +46,7 @@ export const input = {
       duck: keys.has("ArrowUp") || keys.has("KeyW") || keys.has("ShiftLeft") || keys.has("ShiftRight") || touch.duck || pad.duck,
     };
   },
-  take(what) { const v = once[what]; once[what] = false; return v; },
+  take(what) { if (what === "pause") gamepad(); const v = once[what]; once[what] = false; return v; },
   any() { return keys.size > 0 || touch.steerId !== null || touch.brake || touch.duck; },
   touch,
   /**

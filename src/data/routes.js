@@ -112,7 +112,7 @@ function park(b) {
   b.go(36, -1.4).bump(34, "hump");
   b.set({ surf: SURF.gravel, hw: 4.6 });
   b.left(46, 80).pick(23, -2, "gold");
-  b.go(90).picks(12, [2.4, 0, -2.4, 0], 15, "mix").gate(70, "branch", 3.4, -99, 0.2);
+  b.go(90).picks(12, [2.4, 0, -2.4, 0], 15, "mix").gate(54, "branch", 3.4, -99, 0.2);
 }
 
 // ------------------------------------------------------------------ Harbour
@@ -121,10 +121,10 @@ function harbour(b) {
   b.set({ theme: T.harbour, hw: 5.2, surf: SURF.asphalt });
   b.go(70).pick(30, 0).pick(46, -2.6).pick(60, 2.6);
   b.right(46, 70).pick(23, 1);
-  b.go(96).wind(10, 80, 2.6).pick(22, -2.6).pick(44, 0, "mix").pick(66, 2.6).bump(86, "rails");
+  b.go(96).wind(10, 80, 2).pick(22, -2.6).pick(44, 0, "mix").pick(66, 2.6).bump(86, "rails");
   b.left(50, 90).pick(25, -1.5);
   b.set({ surf: SURF.planks, hw: 4.2 });
-  b.go(110).wind(6, 98, -3).pick(18, 0).pick(40, 2, "silly").pick(62, -2).pick(84, 0, "mix").deco(56, "lighthouse", 1, 26);
+  b.go(110).wind(6, 98, -2.3).pick(18, 0).pick(40, 2, "silly").pick(62, -2).pick(84, 0, "mix").deco(56, "lighthouse", 1, 26);
   b.set({ surf: SURF.asphalt, hw: 5.2 });
   b.left(52, 100);
   b.go(84).obst(20, -2.7, "container", 1.4).pick(20, 2.6).obst(44, 2.7, "container", 1.4).pick(44, -2.6, "mix").gate(64, "crane", 3.5).strap(76, 0);
@@ -136,10 +136,10 @@ function harbour(b) {
   b.go(80).gate(22, "pipe", 3.3).pick(40, 0, "mix").gate(60, "pipe", 3.0);
   b.set({ hw: 5.2 });
   b.left(46, 80).pick(23, -1.5);
-  b.go(100).wind(8, 86, 3.4).obst(30, 0, "buoy", 0.7).pick(30, -3.4).pick(30, 3.4, "mix").obst(60, -2.4, "buoy", 0.7).obst(60, 2.4, "buoy", 0.7).pick(60, 0, "silly").bump(88, "rails");
+  b.go(100).wind(8, 86, 2.6).obst(30, 0, "buoy", 0.7).pick(30, -3.4).pick(30, 3.4, "mix").obst(60, -2.4, "buoy", 0.7).obst(60, 2.4, "buoy", 0.7).pick(60, 0, "silly").bump(88, "rails");
   b.right(50, 90).pick(25, 1.5, "gold");
   b.set({ surf: SURF.planks, hw: 4.2 });
-  b.go(100).wind(4, 70, -2.8).picks(12, [0, -2, 2, 0], 14, "mix").deco(60, "ship", -1, 22);
+  b.go(100).wind(4, 70, -2.1).picks(12, [0, -2, 2, 0], 14, "mix").deco(60, "ship", -1, 22);
 }
 
 // ------------------------------------------------------------------ Hills
@@ -196,7 +196,7 @@ function night(b) {
   b.set({ surf: SURF.asphalt });
   b.go(60).gate(20, "lanterns", 3.3, -99, 0.2).pick(20, 2.6).gate(42, "lanterns", 3.3, -0.2, 99).pick(42, -2.6, "mix");
   b.right(48, 90).pick(24, 1.5);
-  b.go(96).picks(12, [0, 2.6, -2.6, 0], 14, "mix").gate(74, "neon", 3.4);
+  b.go(96).picks(12, [0, 2.6, -2.6, 0], 14, "mix").gate(58, "neon", 3.4);
 }
 
 /** The road of a route. */
@@ -225,14 +225,14 @@ export function dailyTrack(plan) {
   const feats = b.feats;
   const picks = feats.filter((f) => f.t === "pick");
   if (plan.twist === "silly") for (const f of picks) if (f.slot !== "gold") f.slot = "silly";
-  if (plan.twist === "fragile") for (const f of picks) if (f.slot !== "gold") f.slot = rand.pick(["cake", "tank", "tv", "jelly", "clock", "box_m"]);
+  if (plan.twist === "fragile") for (const f of picks) if (f.slot !== "gold") f.slot = rand.pick(["cake", "tank", "tv", "jelly", "box_m", "box_s"]);
   if (plan.twist === "heavy") for (const f of picks) if (f.slot !== "gold") f.slot = rand.pick(["anvil", "crate", "melon", "box_l", "tv"]);
   if (plan.twist === "golden") for (const f of picks) if (rand.chance(0.22)) f.slot = "gold";
   if (plan.twist === "double") for (const f of picks.slice()) if (Math.abs(f.d) < 4) feats.push({ ...f, s: f.s + 4.5 });
   if (plan.twist === "slippery") for (const s of b.segs) if (s.surf === SURF.asphalt || s.surf === SURF.bricks) s.surf = SURF.wet;
   if (plan.twist === "windy") {
     let s = 60, dir = 1;
-    while (s < b.len - 120) { const len = rand.range(50, 90); feats.push({ t: "wind", s, e: s + len, power: dir * rand.range(2.4, 3.6) }); s += len + rand.range(40, 80); dir = -dir; }
+    while (s < b.len - 120) { const len = rand.range(50, 90); feats.push({ t: "wind", s, e: s + len, power: dir * rand.range(1.9, 2.8) }); s += len + rand.range(40, 80); dir = -dir; }
   }
   return b.build();
 }
@@ -282,7 +282,7 @@ export function endlessTrack(seed, km = 18) {
       else b.gate(36, gateFor[theme], clear).pick(52, rand.pick(lanes), slot());
     } else if (kind < 0.7) { // wind
       const len = rand.range(60, 90);
-      b.go(len + 10).wind(5, len, rand.sign() * rand.range(2, 2.6 + hard * 1.4)).pick(20, rand.pick(lanes), slot()).pick(len - 14, rand.pick(lanes), slot());
+      b.go(len + 10).wind(5, len, rand.sign() * rand.range(1.7, 2.2 + hard * 1.1)).pick(20, rand.pick(lanes), slot()).pick(len - 14, rand.pick(lanes), slot());
     } else if (kind < 0.78) { // a hill
       const dy = rand.range(2, 5) * rand.sign();
       b.go(50, dy).pick(25, rand.pick(lanes), slot());

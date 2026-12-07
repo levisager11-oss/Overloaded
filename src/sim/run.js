@@ -28,7 +28,7 @@ export function createRun(opts) {
     result: null,
     picks: [], obsts: [], gates: [], bumps: [], winds: [], straps: [], drops: [],
     events: [],
-    stats: { picked: 0, dropped: 0, crashes: 0, ducks: 0, gatesHit: 0, bumped: 0, maxCm: 0, deliveries: 0, strapUses: 0 },
+    stats: { picked: 0, dropped: 0, crashes: 0, ducks: 0, gatesHit: 0, bumped: 0, maxCm: 0, deliveries: 0, strapUses: 0, bestBank: 0 },
     delivered: [],                        // endless: everything handed over so far
     bankPoints: 0, bankCm: 0, bestCm: 0,
     next: { pick: 0, obst: 0, gate: 0, bump: 0, strap: 0, drop: 0 },
@@ -209,6 +209,7 @@ function bank(run) {
   if (cm > run.bestCm) run.bestCm = cm;
   run.delivered.push(...items);
   run.stats.deliveries++;
+  if (n > run.stats.bestBank) run.stats.bestBank = n;
   run.clock = Math.min(99, run.clock + 6 + n * 2.5);
   run.stack.items.length = 0;
   recompute(run.stack, run.bike.stats.hold);

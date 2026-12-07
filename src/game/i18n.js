@@ -28,6 +28,7 @@ const EN = {
   "bike.city": "City bike", "bike.bmx": "BMX", "bike.cargo": "Cargo bike", "bike.racer": "Racer", "bike.penny": "Penny-farthing", "bike.tandem": "Tandem",
   "bike.city.sub": "Does everything well", "bike.bmx.sub": "Turns on a coin, holds less", "bike.cargo.sub": "Slow, but the stack sits firm", "bike.racer.sub": "Fast and nervous", "bike.penny.sub": "Very high up. Mind the bridges", "bike.tandem.sub": "Fast, firm, hard to turn",
   "hat.helmet": "Helmet", "hat.cap": "Cap", "hat.beanie": "Beanie", "hat.chef": "Chef's hat", "hat.tophat": "Top hat", "hat.viking": "Viking helmet", "hat.propeller": "Propeller cap", "hat.pirate": "Pirate hat", "hat.crown": "Crown",
+  "col.red": "Red", "col.sky": "Sky blue", "col.sun": "Sunflower", "col.mint": "Mint", "col.pink": "Pink", "col.violet": "Violet", "col.cream": "Cream", "col.night": "Midnight", "col.gold": "Gold", "col.orange": "Orange", "col.teal": "Teal", "col.berry": "Berry", "col.lime": "Lime", "col.navy": "Navy", "col.white": "White", "col.black": "Black",
   "bell.ding": "Ding", "bell.honk": "Honk", "bell.squeak": "Squeak", "bell.cowbell": "Cowbell",
   "book.title": "Parcel book", "book.count": "{a} of {b} delivered", "book.unknown": "???", "book.level": "From level {n}", "book.times": "Delivered {n}×", "book.rare": "Rare",
   "p.box_s": "Small box", "p.box_m": "Box", "p.box_l": "Big box", "p.crate": "Crate", "p.mailbag": "Mail bag", "p.pizza": "Pizza", "p.plant": "Pot plant", "p.melon": "Melon", "p.tank": "Fish tank", "p.gnome": "Garden gnome", "p.tv": "Old TV",
@@ -64,11 +65,12 @@ const DE = {
   "res.delivered": "ZUGESTELLT", "res.time": "ZEIT UM", "res.crash": "FEIERABEND", "res.empty": "NICHTS MEHR DA", "res.parcels": "Pakete", "res.height": "Stapelhöhe", "res.timeBonus": "Zeitbonus", "res.clean": "Nichts verloren ×1.25",
   "res.points": "Punkte", "res.coins": "Münzen", "res.record": "Neuer Rekord!", "res.again": "Nochmal", "res.next": "Nächste Route", "res.menu": "Menü", "res.level": "Stufe {n}!", "res.unlock": "Neues Paket auf der Strasse", "res.opened": "„{name}“ ist offen",
   "res.medal1": "Bronze", "res.medal2": "Silber", "res.medal3": "Gold", "res.need": "Noch {n} für {medal}", "res.place": "Platz {n}", "res.dropped": "Verloren", "res.share": "Höchster Stapel: {h}",
-  "garage.title": "Garage", "garage.bike": "Velos", "garage.paint": "Lack", "garage.jersey": "Trikot", "garage.hat": "Hüte", "garage.bell": "Klingel", "garage.buy": "Kaufen", "garage.wear": "Nehmen", "garage.worn": "In Gebrauch", "garage.poor": "Es fehlen {n} Münzen",
+  "garage.title": "Garage", "garage.bike": "Räder", "garage.paint": "Lack", "garage.jersey": "Trikot", "garage.hat": "Hüte", "garage.bell": "Klingel", "garage.buy": "Kaufen", "garage.wear": "Nehmen", "garage.worn": "In Gebrauch", "garage.poor": "Es fehlen {n} Münzen",
   "garage.need.gold6": "Gold auf allen sechs Routen", "garage.speed": "Tempo", "garage.handling": "Lenkung", "garage.hold": "Halt für den Stapel", "garage.try": "Tippen zum Anhören",
-  "bike.city": "Stadtvelo", "bike.bmx": "BMX", "bike.cargo": "Lastenvelo", "bike.racer": "Rennvelo", "bike.penny": "Hochrad", "bike.tandem": "Tandem",
+  "bike.city": "Stadtrad", "bike.bmx": "BMX", "bike.cargo": "Lastenrad", "bike.racer": "Rennrad", "bike.penny": "Hochrad", "bike.tandem": "Tandem",
   "bike.city.sub": "Kann alles gut", "bike.bmx.sub": "Wendig, hält aber weniger", "bike.cargo.sub": "Langsam, dafür sitzt der Stapel fest", "bike.racer.sub": "Schnell und nervös", "bike.penny.sub": "Sehr weit oben. Achtung, Brücken", "bike.tandem.sub": "Schnell, fest, schwer zu lenken",
   "hat.helmet": "Helm", "hat.cap": "Kappe", "hat.beanie": "Mütze", "hat.chef": "Kochmütze", "hat.tophat": "Zylinder", "hat.viking": "Wikingerhelm", "hat.propeller": "Propellerkappe", "hat.pirate": "Piratenhut", "hat.crown": "Krone",
+  "col.red": "Rot", "col.sky": "Himmelblau", "col.sun": "Sonnengelb", "col.mint": "Mint", "col.pink": "Rosa", "col.violet": "Violett", "col.cream": "Creme", "col.night": "Mitternacht", "col.gold": "Gold", "col.orange": "Orange", "col.teal": "Petrol", "col.berry": "Beere", "col.lime": "Limette", "col.navy": "Marineblau", "col.white": "Weiss", "col.black": "Schwarz",
   "bell.ding": "Kling", "bell.honk": "Hupe", "bell.squeak": "Quietsch", "bell.cowbell": "Kuhglocke",
   "book.title": "Paketbuch", "book.count": "{a} von {b} zugestellt", "book.unknown": "???", "book.level": "Ab Stufe {n}", "book.times": "{n}× zugestellt", "book.rare": "Selten",
   "p.box_s": "Kleiner Karton", "p.box_m": "Karton", "p.box_l": "Grosser Karton", "p.crate": "Kiste", "p.mailbag": "Postsack", "p.pizza": "Pizza", "p.plant": "Topfpflanze", "p.melon": "Melone", "p.tank": "Aquarium", "p.gnome": "Gartenzwerg", "p.tv": "Alter Fernseher",
@@ -100,7 +102,7 @@ export const ACH = {
   daily3: ["Regular", "Ride the daily route 3 days in a row", "Stammkurier", "Fahr die Tagesroute 3 Tage in Folge"],
   winner: ["First home", "Win a race against friends", "Zuerst im Ziel", "Gewinne ein Rennen gegen Freunde"],
   collector: ["Seen it all", "Deliver every kind of parcel", "Alles gesehen", "Stell jede Art von Paket zu"],
-  fleet: ["Fleet", "Own every bike", "Fuhrpark", "Besitze jedes Velo"],
+  fleet: ["Fleet", "Own every bike", "Fuhrpark", "Besitze jedes Fahrrad"],
 };
 
 let lang = "en";

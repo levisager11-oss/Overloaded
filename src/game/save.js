@@ -29,13 +29,17 @@ try {
     const f = fresh();
     data = { ...f, ...raw, owned: { ...f.owned, ...raw.owned }, settings: { ...f.settings, ...raw.settings }, totals: { ...f.totals, ...raw.totals }, endless: { ...f.endless, ...raw.endless }, daily: { ...f.daily, ...raw.daily } };
     data.look = cleanLook(data.look);
+    if (data.daily.day > 1e6) data.daily = f.daily;   // days were written as 20261206 in test builds
   }
 } catch { /* a broken save starts over */ }
 
 let timer = 0;
+// closing the tab right after a ride still keeps it
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => save.flush());
 export const save = {
   get data() { return data; },
-  write() { clearTimeout(timer); timer = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* full or private */ } }, 150); },
+  write() { clearTimeout(timer); timer = setTimeout(save.flush, 150); },
+  flush() { clearTimeout(timer); try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* full or private */ } },
   reset() { data = fresh(); save.write(); },
 };
 

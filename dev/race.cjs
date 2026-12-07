@@ -1,5 +1,5 @@
 // Two couriers race each other through a relay on this computer.
-// node dev/race.cjs <out prefix>   (needs: npx wrangler dev --port 8787 --local in relay/)
+// node dev/race.cjs <out prefix>   (needs: npx wrangler dev --port 8787 --local --var MIN_RACE_S:0 in relay/)
 const { chromium } = require("playwright");
 (async () => {
   const out = process.argv[2] || "race";

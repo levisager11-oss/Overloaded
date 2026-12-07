@@ -94,7 +94,7 @@ export function buildTrack(segs, feats = [], { ds = 1, smoothM = 7 } = {}) {
   for (let i = 0; i < n; i++) slope[i] = (y[Math.min(n - 1, i + 1)] - y[Math.max(0, i - 1)]) / (ds * (i === 0 || i === n - 1 ? 1 : 2));
   const track = { n, ds, len: (n - 1) * ds, x, y, z, h, k: ks, hw: hws, walk, surf, theme, slope, feats: [] };
   track.feats = feats.map((f) => ({ ...f })).sort((a, b) => a.s - b.s);
-  if (!track.feats.some((f) => f.t === "deliver")) track.feats.push({ t: "deliver", s: track.len - 26, d: 0 });
+  if (!track.feats.some((f) => f.t === "deliver")) { track.feats.push({ t: "deliver", s: track.len - 26, d: 0 }); track.feats.sort((a, b) => a.s - b.s); }
   track.finish = track.feats.find((f) => f.t === "deliver").s;
   return track;
 }
