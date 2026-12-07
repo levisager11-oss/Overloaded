@@ -1,327 +1,272 @@
-// The courier and the bike: a toy figure that pedals, steers, leans and ducks, with a carrier
-// frame on the back where the parcels stand.
+// The courier and the bike: a toy figure that pedals, steers, leans, ducks, braces against the
+// tower and pulls faces, with a rack on the back where the parcels stand.
 import * as THREE from "three";
-import { Builder, G, tint } from "./builder.js";
 import { BIKES, PAINTS, JERSEYS, cleanLook } from "../data/bikes.js";
 import { BASE_Y, DUCK_PITCH, DUCK_DROP } from "../sim/stack.js";
 import { clamp } from "../util.js";
+import { buildBike } from "./riderBikes.js";
+import { bodyParts, headGeometry, propellerGeometry, BODY, B, BONES, DOG } from "./riderBody.js";
+import { aimBone, bend, ease } from "./riderKit.js";
 
-const SKIN = 0xf2c8a2, TYRE = 0x2e2f3a, RIM = 0xe8ecf2, DARK = 0x3a3f52, SHORTS = 0x39405a, SHOE = 0xf5f3ee, GRIP = 0x2e2f3a, WOODC = 0xd9a467;
-
-// Where things are on each bike (x: left, y: up, z: forwards). rf/rr: wheel sizes.
-const SHAPES = {
-  city:   { rf: 0.36, rr: 0.36, front: 0.6, rear: -0.52, seat: [0.96, -0.24], bar: [1.14, 0.36], crank: [0.34, 0.02] },
-  bmx:    { rf: 0.29, rr: 0.29, front: 0.54, rear: -0.46, seat: [0.88, -0.22], bar: [1.08, 0.34], crank: [0.3, 0.02] },
-  cargo:  { rf: 0.3, rr: 0.36, front: 1.12, rear: -0.52, seat: [0.96, -0.24], bar: [1.16, 0.34], crank: [0.34, 0.02] },
-  racer:  { rf: 0.38, rr: 0.38, front: 0.62, rear: -0.52, seat: [1.0, -0.22], bar: [1.06, 0.42], crank: [0.34, 0.03] },
-  penny:  { rf: 0.74, rr: 0.2, front: 0.2, rear: -0.72, seat: [1.51, -0.2], bar: [1.66, 0.22], crank: [0.74, 0.2] },
-  tandem: { rf: 0.36, rr: 0.36, front: 1.36, rear: -0.52, seat: [0.96, -0.24], bar: [1.12, 0.3], crank: [0.34, 0.02] },
-};
-
-function wheelGeo(r) {
-  const b = new Builder();
-  b.add(G.torus(r - 0.045, 0.045, 8, 22), TYRE, { ry: Math.PI / 2, ao: 0 });
-  b.add(G.torus(r - 0.09, 0.018, 6, 22), RIM, { ry: Math.PI / 2, ao: 0 });
-  b.add(G.cyl(0.035, 0.035, 0.1, 8), RIM, { rz: Math.PI / 2, ao: 0 });
-  const n = r > 0.5 ? 12 : 8;
-  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; b.rod([0, 0, 0], [0, Math.cos(a) * (r - 0.09), Math.sin(a) * (r - 0.09)], 0.008, 0xcfd6e0, { seg: 4 }); }
-  return b.build();
-}
-
-const HAT_MODELS = {
-  helmet: (b, c) => {
-    b.add(G.dome(0.215, 16, 8), c, { y: 0.02, sz: 1.12, ao: 0.1 });
-    for (const x of [-0.09, 0, 0.09]) b.add(G.box(0.035, 0.03, 0.26, 0.012), tint(c, -0.35), { x, y: 0.2 - Math.abs(x) * 0.5, rx: -0.05, ao: 0 });
-    b.add(G.box(0.3, 0.03, 0.1, 0.012), tint(c, -0.2), { y: 0.03, z: 0.2, ao: 0 });
-  },
-  cap: (b, c) => { b.add(G.dome(0.205, 16, 8), c, { y: 0.03, ao: 0.1 }); b.add(G.cyl(0.17, 0.17, 0.02, 14), tint(c, -0.2), { y: 0.05, z: 0.17, sx: 0.9, ao: 0 }); b.add(G.sphere(0.025, 6, 4), WHITEC, { y: 0.235, ao: 0 }); },
-  beanie: (b, c) => { b.add(G.dome(0.21, 16, 8), c, { y: 0.02, sy: 1.15, ao: 0.1 }); b.add(G.torus(0.2, 0.035, 6, 16), tint(c, 0.3), { y: 0.04, rx: Math.PI / 2, ao: 0 }); b.add(G.sphere(0.06, 8, 6), WHITEC, { y: 0.29, ao: 0 }); },
-  chef: (b) => { b.add(G.cyl(0.17, 0.19, 0.16, 14), WHITEC, { y: 0.12, ao: 0.1 }); b.add(G.sphere(0.21, 14, 10), WHITEC, { y: 0.3, sy: 0.7, ao: 0.05 }); },
-  tophat: (b) => { b.add(G.cyl(0.27, 0.27, 0.02, 18), 0x26262f, { y: 0.07, ao: 0 }); b.add(G.cyl(0.17, 0.16, 0.26, 16), 0x26262f, { y: 0.2, ao: 0.1 }); b.add(G.cyl(0.165, 0.165, 0.05, 16), 0xe8483f, { y: 0.11, ao: 0 }); },
-  viking: (b) => {
-    b.add(G.dome(0.21, 16, 8), 0xaab2c2, { y: 0.02, ao: 0.1 }); b.add(G.torus(0.205, 0.022, 6, 16), 0xe9b949, { y: 0.04, rx: Math.PI / 2, ao: 0 });
-    for (const s of [-1, 1]) b.add(G.cone(0.05, 0.22, 8), 0xfff6ea, { x: s * 0.23, y: 0.2, rz: -s * 0.9, ao: 0.2 });
-  },
-  propeller: (b) => {
-    const cols = [0xe8483f, 0xffd43b, 0x3fa7e8, 0x3ecf8e];
-    b.add(G.dome(0.205, 16, 8), 0xe8483f, { y: 0.03, ao: 0.05, paint: (x, y, z) => cols[(Math.floor((Math.atan2(x, z) / Math.PI + 1) * 2)) % 4] });
-    b.add(G.cyl(0.012, 0.012, 0.09, 6), 0xf5f3ee, { y: 0.27, ao: 0 });
-    b.add(G.box(0.3, 0.012, 0.05, 0.006), 0xffd43b, { y: 0.31, ry: 0.5, ao: 0 });
-  },
-  pirate: (b) => {
-    b.add(G.dome(0.2, 14, 8), 0x26262f, { y: 0.03, ao: 0.1 });
-    b.add(G.slab("tricorn", [[-0.34, 0], [0.34, 0], [0.2, 0.14], [0, 0.2], [-0.2, 0.14]], 0.06, 0.012), 0x26262f, { y: 0.06, z: 0.14, rx: -0.25, ao: 0 });
-    b.add(G.slab("tricorn", [[-0.34, 0], [0.34, 0], [0.2, 0.14], [0, 0.2], [-0.2, 0.14]], 0.06, 0.012), 0x26262f, { y: 0.06, z: -0.14, rx: 0.25, ao: 0 });
-    b.add(G.sphere(0.035, 8, 6), 0xf5f3ee, { y: 0.15, z: 0.18, sz: 0.4, ao: 0 });
-  },
-  crown: (b) => {
-    b.add(G.cyl(0.17, 0.16, 0.1, 16, true), 0xf2c14e, { y: 0.14, ao: 0 });
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; b.add(G.cone(0.045, 0.1, 4), 0xf2c14e, { x: Math.cos(a) * 0.16, y: 0.24, z: Math.sin(a) * 0.16, ao: 0 }); b.add(G.sphere(0.02, 6, 4), i % 2 ? 0xe8483f : 0x3fa7e8, { x: Math.cos(a) * 0.17, y: 0.14, z: Math.sin(a) * 0.17, ao: 0 }); }
-    b.add(G.dome(0.19, 14, 6), 0x7a4a2a, { y: 0.02, ao: 0 });
-  },
-};
-const WHITEC = 0xf5f3ee;
+const PI = Math.PI;
+const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const WRIST = new THREE.Vector3(...BODY.wrist), ANKLE = new THREE.Vector3(...BODY.ankle);
+// scratch values for pose() (no allocations per frame)
+const _mT = new THREE.Matrix4(), _mP = new THREE.Matrix4(), _mF = new THREE.Matrix4(), _mC = new THREE.Matrix4(), _m = new THREE.Matrix4();
+const _qF = new THREE.Quaternion(), _qh = new THREE.Quaternion(), _qf = new THREE.Quaternion(), _e = new THREE.Euler();
+const _hp = new THREE.Vector3(), _hx = new THREE.Vector3(), _hy = new THREE.Vector3(), _hz = new THREE.Vector3(), _w = new THREE.Vector3(), _sh = new THREE.Vector3();
+const _el = new THREE.Vector3(), _pole = new THREE.Vector3(), _fl = new THREE.Vector3(), _pd = new THREE.Vector3(), _an = new THREE.Vector3(), _hip = new THREE.Vector3();
+const _kn = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _back = new THREE.Vector3();
+/** How far the toes point down at a crank angle (0 = pedal at the top, pi/2 = in front). */
+const toeAt = (phase) => 0.16 - 0.17 * Math.cos(phase - 1.3);
 
 /** Builds a courier. look: { bike, paint, jersey, hat, bell }. */
 export function createRider(look, mats, { shadows = true } = {}) {
   look = cleanLook(look);
-  const S = SHAPES[look.bike], stats = BIKES[look.bike];
+  const stats = BIKES[look.bike];
   const paint = PAINTS[look.paint].hex, jersey = JERSEYS[look.jersey].hex;
-  const root = new THREE.Group();
-  const tilt = new THREE.Group();
+  const root = new THREE.Group(), tilt = new THREE.Group();
   root.add(tilt);
-  const mesh = (builder, mat = mats.matte) => { const m = new THREE.Mesh(builder.build ? builder.build() : builder, mat); m.castShadow = shadows; m.receiveShadow = false; return m; };
-  const seat = [0, S.seat[0], S.seat[1]], barC = [0, S.bar[0], S.bar[1]], crank = [0, S.crank[0], S.crank[1]];
-  const rearAx = [0, S.rr, S.rear], frontAx = [0, S.rf, S.front];
-  const headTop = [0, S.bar[0] - 0.14, S.bar[1] + 0.02];
+  const mk = (b, mat) => { const m = new THREE.Mesh(b.build ? b.build() : b, mat); m.castShadow = shadows; m.receiveShadow = false; return m; };
 
-  // ---- frame (does not move)
-  const f = new Builder(), fm = new Builder();
-  const T = 0.03;
-  if (look.bike === "penny") {
-    f.rod([0, S.rf * 2 + 0.06, S.front - 0.06], [0, S.rr + 0.1, S.rear + 0.05], T, paint, { caps: true });
-    f.rod([0, S.rr + 0.1, S.rear + 0.05], rearAx, T * 0.8, paint);
-    f.rod(seat, [0, S.rf * 2 + 0.05, S.front - 0.12], T * 0.7, paint);
-  } else {
-    const bb = crank;
-    const seatTop = [0, seat[1] - 0.08, seat[2]];
-    f.rod(bb, seatTop, T, paint, { caps: true });
-    f.rod(bb, rearAx, T * 0.8, paint);
-    f.rod(seatTop, rearAx, T * 0.7, paint);
-    if (look.bike === "city") { f.rod(bb, headTop, T, paint, { caps: true }); f.rod([0, seat[1] - 0.3, seat[2] + 0.04], [0, headTop[1] - 0.16, headTop[2] - 0.05], T * 0.8, paint); }
-    else if (look.bike === "cargo") {
-      f.rod(bb, [0, 0.3, 0.5], T, paint, { caps: true }); f.rod([0, 0.3, 0.5], [0, 0.3, S.front - 0.1], T, paint);
-      f.rod([0, 0.3, 0.44], [0, S.bar[0] - 0.1, S.bar[1]], T, paint, { caps: true }); f.rod(seatTop, [0, S.bar[0] - 0.24, S.bar[1] - 0.04], T * 0.8, paint);
-      // the box in front
-      fm.add(G.box(0.62, 0.34, 0.62, 0.04, 2), WOODC, { y: 0.52, z: 0.8, ao: 0.3 });
-      fm.add(G.box(0.56, 0.04, 0.56, 0.01), tint(WOODC, -0.3), { y: 0.68, z: 0.8, ao: 0 });
-      for (const s of [-1, 1]) fm.add(G.box(0.03, 0.3, 0.64, 0.01), tint(WOODC, 0.15), { x: s * 0.32, y: 0.52, z: 0.8, ao: 0 });
-    } else if (look.bike === "tandem") {
-      const bb2 = [0, 0.34, 0.76], seat2 = [0, seat[1] - 0.08, 0.5];
-      f.rod(bb, bb2, T, paint, { caps: true }); f.rod(bb2, seat2, T, paint, { caps: true }); f.rod(seatTop, seat2, T * 0.8, paint);
-      f.rod(bb2, [0, S.bar[0] - 0.14, S.front - 0.26], T, paint, { caps: true }); f.rod(seat2, [0, S.bar[0] - 0.14, S.front - 0.26], T * 0.8, paint);
-      fm.add(G.box(0.2, 0.06, 0.26, 0.03, 2), DARK, { y: seat[1], z: 0.5, ao: 0 });
-      f.rod([0, seat[1] + 0.1, 0.22], [0, seat2[1], 0.44], T * 0.6, paint);
-      fm.add(G.box(0.36, 0.035, 0.035, 0.012), GRIP, { y: seat[1] + 0.1, z: 0.2, ao: 0 });
-    } else { // bmx, racer: a classic diamond
-      f.rod(bb, headTop, T * (look.bike === "bmx" ? 1.25 : 0.9), paint, { caps: true });
-      f.rod(seatTop, [0, headTop[1] + 0.02, headTop[2] - 0.03], T * (look.bike === "bmx" ? 1.2 : 0.85), paint);
-      if (look.bike === "bmx") for (const s of [-1, 1]) fm.add(G.cyl(0.03, 0.03, 0.1, 8), 0xcfd6e0, { x: s * 0.13, y: S.rr, z: S.rear, rz: Math.PI / 2, ao: 0 });
-    }
-  }
-  fm.add(G.box(0.2, 0.06, 0.28, 0.03, 2), DARK, { y: seat[1], z: seat[2], ao: 0 });
-  if (look.bike === "city" || look.bike === "cargo" || look.bike === "tandem") {
-    // mudguard and chain guard
-    fm.add(G.torus(S.rr + 0.03, 0.02, 4, 12, Math.PI * 0.6), tint(paint, 0.25), { y: S.rr, z: S.rear, ry: -Math.PI / 2, rz: 0, rx: 0, sx: 2.2, ao: 0 });
-    f.add(G.box(0.03, 0.09, 0.4, 0.02), tint(paint, 0.25), { x: -0.07, y: crank[1] + 0.02, z: (crank[2] + S.rear) / 2, rx: Math.atan2(S.rr - crank[1], crank[2] - S.rear) * -1 + 0, ao: 0 });
-  }
-  tilt.add(mesh(f, mats.gloss));
-  if (!fm.empty) tilt.add(mesh(fm));
+  // ---- the bike
+  const bk = buildBike(look.bike, paint, jersey, mats, mk);
+  const S = bk.S;
+  for (const o of bk.static) tilt.add(o);
+  tilt.add(bk.front, bk.wheels[0].obj, ...bk.cranks);
+  const crankC = bk.cranks[0]?.position ?? new THREE.Vector3(0, S.rf, S.front);
 
-  // ---- wheels
-  const wheelR = mesh(wheelGeo(S.rr)); wheelR.position.set(0, S.rr, S.rear); tilt.add(wheelR);
-  const wheels = [wheelR];
-
-  // ---- front: fork, handlebar, wheel(s). Turns when steering.
-  const front = new THREE.Group();
-  const pivot = look.bike === "cargo" ? [0, 0.3, S.front - 0.1] : look.bike === "penny" ? [0, S.rf * 2 + 0.06, S.front - 0.06] : look.bike === "tandem" ? [0, S.bar[0] - 0.14, S.front - 0.26] : headTop;
-  front.position.set(...pivot);
-  const fb = new Builder();
-  const rel = (p) => [p[0] - pivot[0], p[1] - pivot[1], p[2] - pivot[2]];
-  if (look.bike === "cargo") {
-    for (const s of [-1, 1]) fb.rod(rel([0, 0.3, S.front - 0.1]), rel([s * 0.36, S.rf, S.front]), T, paint, { caps: true });
-  } else {
-    for (const s of [-1, 1]) fb.rod(rel([s * 0.05, pivot[1], pivot[2]]), rel([s * 0.05, S.rf, S.front]), T * 0.8, paint, { caps: true });
-  }
-  tilt.add(front);
-  const barY = S.bar[0], barZ = S.bar[1];
-  // the handlebar stays with the frame on the cargo bike and tandem's rear seat (it steers by rods)
-  const hb = look.bike === "cargo" || look.bike === "tandem" ? new Builder() : fb;
-  const hrel = hb === fb ? rel : (p) => p;
-  hb.rod(hrel([0, pivot[1] > barY ? barY - 0.2 : pivot[1], hb === fb ? pivot[2] : barZ]), hrel([0, barY, barZ]), T * 0.8, DARK);
-  if (look.bike === "racer") {
-    hb.rod(hrel([-0.2, barY, barZ]), hrel([0.2, barY, barZ]), 0.02, DARK, { caps: true });
-    for (const s of [-1, 1]) hb.add(G.torus(0.06, 0.02, 6, 10, Math.PI), GRIP, { x: hrel([s * 0.2, 0, 0])[0], y: hrel([0, barY - 0.06, 0])[1], z: hrel([0, 0, barZ + 0.02])[2], ry: Math.PI / 2, rz: -Math.PI / 2, ao: 0 });
-  } else {
-    const wide = look.bike === "bmx" ? 0.3 : 0.27;
-    hb.rod(hrel([-wide, barY, barZ - 0.04]), hrel([wide, barY, barZ - 0.04]), 0.02, look.bike === "bmx" ? 0xcfd6e0 : DARK, { caps: true });
-    for (const s of [-1, 1]) hb.rod(hrel([s * (wide - 0.09), barY, barZ - 0.04]), hrel([s * wide, barY, barZ - 0.04]), 0.028, GRIP, { caps: true });
-    // the bell
-    hb.add(G.dome(0.035, 10, 5), 0xe9b949, { x: hrel([0.12, 0, 0])[0], y: hrel([0, barY + 0.02, 0])[1], z: hrel([0, 0, barZ - 0.04])[2], ao: 0 });
-  }
-  if (look.bike === "city") { // a basket
-    fb.add(G.box(0.34, 0.2, 0.24, 0.03, 2), 0xd9b98a, { ...xyz(rel([0, barY - 0.18, barZ + 0.2])), ao: 0.3 });
-    fb.add(G.box(0.3, 0.02, 0.2, 0.008), 0x8a6a45, { ...xyz(rel([0, barY - 0.085, barZ + 0.2])), ao: 0 });
-  }
-  if (hb !== fb) tilt.add(mesh(hb));
-  front.add(mesh(fb, mats.gloss));
-  if (look.bike === "cargo") {
-    for (const s of [-1, 1]) { const w = mesh(wheelGeo(S.rf)); w.position.set(...rel([s * 0.4, S.rf, S.front])); front.add(w); wheels.push(w); }
-  } else { const w = mesh(wheelGeo(S.rf)); w.position.set(...rel(frontAx)); front.add(w); wheels.push(w); }
-
-  // ---- cranks and pedals
-  const crankG = new THREE.Group();
-  crankG.position.set(...crank);
-  const cb = new Builder();
-  const CR = look.bike === "penny" ? 0.2 : 0.16, PX = 0.13;
-  cb.add(G.cyl(0.08, 0.08, 0.02, 14), 0xcfd6e0, { x: -0.06, rz: Math.PI / 2, ao: 0 });
-  cb.rod([-PX + 0.03, 0, 0], [-PX + 0.03, CR, 0], 0.016, 0xcfd6e0); cb.rod([PX - 0.03, 0, 0], [PX - 0.03, -CR, 0], 0.016, 0xcfd6e0);
-  cb.add(G.box(0.09, 0.025, 0.07, 0.01), DARK, { x: -PX - 0.02, y: CR, ao: 0 }); cb.add(G.box(0.09, 0.025, 0.07, 0.01), DARK, { x: PX + 0.02, y: -CR, ao: 0 });
-  crankG.add(mesh(cb));
-  tilt.add(crankG);
-
-  // ---- the courier
-  const body = new THREE.Group(); // pivots at the hips
-  body.position.set(0, seat[1] + 0.06, seat[2]);
+  // ---- body, carrier, the shelf where the stack stands (fixed: the simulation counts on it)
+  const seatY = S.seat[0] + 0.06;
+  const body = new THREE.Group();
+  body.position.set(0, seatY, S.seat[1]);
   tilt.add(body);
-  const tb = new Builder();
-  tb.add(G.box(0.34, 0.2, 0.26, 0.09, 2), SHORTS, { y: 0.04, ao: 0.1 });
-  tb.add(G.box(0.38, 0.42, 0.26, 0.12, 3), jersey, { y: 0.32, ao: 0.2 });
-  tb.add(G.box(0.385, 0.07, 0.265, 0.03), WHITEC, { y: 0.34, ao: 0 });
-  tb.add(G.cyl(0.07, 0.08, 0.08, 10), SKIN, { y: 0.56, ao: 0 });
-  const torso = mesh(tb);
-  const torsoG = new THREE.Group(); torsoG.add(torso); body.add(torsoG);
-  // head and hat
-  const hd = new Builder();
-  hd.add(G.sphere(0.2, 18, 14), SKIN, { ao: 0.12 });
-  for (const s of [-1, 1]) { hd.add(G.sphere(0.026, 8, 6), 0x2b2b3a, { x: s * 0.075, y: 0.02, z: 0.182, sz: 0.5, ao: 0 }); hd.add(G.sphere(0.035, 8, 6), 0xf0a487, { x: s * 0.13, y: -0.05, z: 0.14, sz: 0.4, ao: 0 }); hd.add(G.sphere(0.04, 8, 6), SKIN, { x: s * 0.2, y: 0, z: 0, sx: 0.5, ao: 0 }); }
-  hd.add(G.torus(0.05, 0.012, 5, 10, Math.PI), 0x8a4a3a, { y: -0.055, z: 0.185, rz: Math.PI, ao: 0 });
-  (HAT_MODELS[look.hat] ?? HAT_MODELS.helmet)(hd, look.hat === "helmet" ? paint : look.hat === "cap" || look.hat === "beanie" ? jersey : 0xffffff);
-  const head = mesh(hd); head.position.set(0, 0.78, 0.02);
-  torsoG.add(head);
-  // the carrier on the back: two rails up to a shelf, where the stack stands
   const carrier = new THREE.Group();
   body.add(carrier);
-  const seatY = seat[1] + 0.06;
   const shelfY = BASE_Y + (stats.seat || 0) - seatY, shelfZ = -0.3;
-  const kb = new Builder();
-  for (const s of [-1, 1]) { kb.rod([s * 0.2, 0.02, -0.16], [s * 0.2, shelfY - 0.02, shelfZ + 0.04], 0.022, 0xcfd6e0, { caps: true }); kb.rod([s * 0.2, shelfY * 0.45, -0.2], [s * 0.2, shelfY - 0.03, shelfZ - 0.22], 0.016, 0xcfd6e0); }
-  kb.add(G.box(0.62, 0.05, 0.6, 0.02, 2), 0xd9a467, { y: shelfY - 0.025, z: shelfZ, ao: 0.2 });
-  kb.add(G.box(0.66, 0.07, 0.04, 0.015), 0xb9864f, { y: shelfY + 0.0, z: shelfZ + 0.3, ao: 0 }); kb.add(G.box(0.66, 0.07, 0.04, 0.015), 0xb9864f, { y: shelfY + 0.0, z: shelfZ - 0.3, ao: 0 });
-  kb.add(G.box(0.36, 0.3, 0.14, 0.06, 2), tint(jersey, -0.25), { y: 0.3, z: -0.2, ao: 0.2 }); // the backpack
-  for (const s of [-1, 1]) kb.add(G.box(0.05, 0.36, 0.03, 0.012), 0x2e2f3a, { x: s * 0.13, y: 0.34, z: 0.135, ao: 0 });
-  carrier.add(mesh(kb));
   const stackRoot = new THREE.Group();
   stackRoot.position.set(0, shelfY, shelfZ);
   carrier.add(stackRoot);
 
-  // limbs: plain capsules stretched between two points every frame
-  const limbGeo = (c, r) => { const b = new Builder(); b.add(G.cyl(r * 0.85, r, 1, 8), c, { y: 0.5, ao: 0 }); b.add(G.sphere(r, 8, 6), c, { ao: 0 }); b.add(G.sphere(r * 0.85, 8, 6), c, { y: 1, ao: 0 }); return b.build(); };
-  const mk = (c, r) => { const m = mesh(limbGeo(c, r)); tilt.add(m); return m; };
-  const limbs = {
-    thighL: mk(SHORTS, 0.075), thighR: mk(SHORTS, 0.075), shinL: mk(SKIN, 0.06), shinR: mk(SKIN, 0.06),
-    armL: mk(jersey, 0.06), armR: mk(jersey, 0.06), foreL: mk(SKIN, 0.05), foreR: mk(SKIN, 0.05),
+  // where the hands and feet go at rest
+  bk.front.updateMatrix(); bk.steerG.updateMatrix();
+  _mF.multiplyMatrices(bk.front.matrix, bk.steerG.matrix);
+  const restGrip = (g, out) => { out.copy(g.p); if (bk.steerGrips) out.applyMatrix4(_mF); return out.add(WRIST); };
+  const pedalRest = (phase, side, out) => {
+    out.set(side * bk.pedalX, crankC.y + Math.cos(phase) * bk.crankR, crankC.z + Math.sin(phase) * bk.crankR);
+    _qf.setFromEuler(_e.set(toeAt(phase), 0, 0));
+    return out.add(_an.copy(ANKLE).applyQuaternion(_qf));
   };
-  const shoeB = new Builder(); shoeB.add(G.box(0.1, 0.07, 0.2, 0.03, 2), SHOE, { z: 0.03, ao: 0.1 });
-  const shoeGeo = shoeB.build();
-  const shoeL = mesh(shoeGeo), shoeR = mesh(shoeGeo); tilt.add(shoeL, shoeR);
+  // legs long enough for every crank angle (the penny-farthing needs a little more)
+  let reach = 0;
+  for (let i = 0; i < 24; i++) {
+    const ph = (i / 24) * PI * 2;
+    pedalRest(ph, 1, _a);
+    _hip.set(BODY.hip[0], BODY.hip[1], BODY.hip[2]).add(body.position);
+    reach = Math.max(reach, _a.distanceTo(_hip));
+  }
+  const legK = Math.max(1, reach / ((BODY.thigh + BODY.shin) * 0.965));
+  const L1 = BODY.thigh * legK, L2 = BODY.shin * legK, U = BODY.upper, F = BODY.fore;
+  // how far the courier leans forward to reach the bars, and how far when ducking
+  const shoulderAt = (p, drop, out) => out.set(BODY.shoulder[0], BODY.shoulder[1], BODY.shoulder[2]).applyEuler(_e.set(p, 0, 0)).add(body.position).add(_b.set(0, drop, 0));
+  restGrip(bk.grips.L, _w);
+  let basePitch = 1.0;
+  for (let p = 0.12; p <= 1.0; p += 0.01) if (shoulderAt(p, 0, _sh).distanceTo(_w) <= 0.43) { basePitch = p; break; }
+  restGrip((bk.gripsDuck ?? bk.grips).L, _w);
+  let duckPitch = basePitch + 0.2;
+  for (let p = basePitch; p <= 1.3; p += 0.01) { if (shoulderAt(p, -0.08, _sh).distanceTo(_w) < 0.17) break; duckPitch = p; }
+  const duckAdd = clamp(duckPitch - basePitch, 0.45, 0.75);
 
-  let extra = null;
-  if (look.bike === "tandem") { extra = teddy(mats, shadows); extra.position.set(0, seat[1] + 0.02, 0.5); tilt.add(extra); }
+  // ---- the courier: one skinned mesh, bones moved every frame
+  const bones = [];
+  for (let i = 0; i < BONES; i++) bones.push(new THREE.Bone());
+  const torso = bones[B.torso], pelvis = bones[B.pelvis];
+  body.add(pelvis, torso);
+  carrier.add(bones[B.rack]);
+  for (const k of ["thighL", "thighR", "shinL", "shinR", "footL", "footR", "upperL", "upperR", "foreL", "foreR", "handL", "handR", "strapL", "strapR", "spareL", "spareR", "dog"]) tilt.add(bones[B[k]]);
+  const dogB = bones[B.dog], dogHead = bones[B.dogHead], earL = bones[B.dogEarL], earR = bones[B.dogEarR], tail = bones[B.dogTail], tongue = bones[B.dogTongue];
+  dogB.add(dogHead, tail); dogHead.add(earL, earR, tongue);
+  dogHead.position.set(...DOG.head); earL.position.set(...DOG.earL); earR.position.set(...DOG.earR); tail.position.set(...DOG.tail); tongue.position.set(...DOG.tongue);
+  if (bk.dog) dogB.position.copy(bk.dog);
+  const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+  const number = (Object.keys(JERSEYS).indexOf(look.jersey) * 3 + Object.keys(PAINTS).indexOf(look.paint)) % 9 + 1;
+  const parts = bodyParts({ jersey, paint, shelfY, shelfZ, legK, number, dog: !!bk.dog, spare: !!bk.spare });
+  const skin = new THREE.SkinnedMesh(parts.buildSkinned(), mats.matte);
+  skin.bind(skeleton, new THREE.Matrix4());
+  skin.castShadow = shadows;
+  skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 2.3);
+  tilt.add(skin);
+  // the head turns on the neck; its face blends between expressions
+  const headG = new THREE.Group();
+  headG.position.set(...BODY.neck);
+  torso.add(headG);
+  const head = mk(headGeometry(look.hat, paint, jersey), mats.matte);
+  headG.add(head);
+  let prop = null;
+  if (look.hat === "propeller") {
+    const pg = new THREE.Group();
+    const tiltX = -0.1, up = 0.315;
+    pg.position.set(BODY.headC[0], BODY.headC[1] + up * Math.cos(tiltX), BODY.headC[2] + up * Math.sin(tiltX));
+    pg.rotation.x = tiltX;
+    prop = mk(propellerGeometry(), mats.matte);
+    pg.add(prop); headG.add(pg);
+  }
 
-  const hip = new THREE.Vector3(), a = new THREE.Vector3(), b2 = new THREE.Vector3(), k = new THREE.Vector3();
-  const handL = new THREE.Vector3(), handR = new THREE.Vector3(), sh = new THREE.Vector3();
-  const state = { pedal: 0, bob: 0, fall: 0 };
+  const st = { t: Math.random() * 10, fall: 0, brake: 0, roll: 0, pitch: 0, danger: 0, air: 0, idle: 1, look: 0, ex: [0, 0, 0], blinkT: 1.5, blink: 0, wag: 0 };
+  const limb = (side, l, r) => bones[side > 0 ? B[l] : B[r]];
 
   const rider = {
     root, tilt, stackRoot, carrier, look, stats, seatY,
     /**
      * Puts the figure into the pose of the simulation.
-     * s: { x, y, z, h, lean, steer, pedal, duck, v, down (0..1 lying), air }
+     * s: { x, y, z, h, lean, steer, pedal, wheel, duck, v, down, fallSide, brake, roll, pitch, danger, air }
      */
     pose(s, dt = 0.016) {
+      dt = clamp(dt, 0, 0.1);
+      const t = (st.t += dt);
+      const v = s.v || 0, duck = s.duck || 0, steer = s.steer || 0, lean = s.lean || 0;
       root.position.set(s.x, s.y, s.z);
       root.rotation.y = s.h;
-      const fall = s.down > 0 ? Math.min(1, state.fall + dt * 5) : Math.max(0, state.fall - dt * 4);
-      state.fall = fall;
-      tilt.rotation.z = s.lean + fall * 1.35 * (s.fallSide || 1);
+      const fall = s.down > 0 ? Math.min(1, st.fall + dt * 5) : Math.max(0, st.fall - dt * 4);
+      st.fall = fall;
+      // the cargo trike stands on three wheels: it hardly leans, its rider leans instead
+      const trike = look.bike === "cargo", bikeLean = trike ? lean * 0.15 : lean;
+      tilt.rotation.z = bikeLean + fall * 1.35 * (s.fallSide || 1);
       tilt.position.y = -fall * 0.05;
-      front.rotation.y = -s.steer * 0.5;
-      const spin = s.pedal / S.rr;
-      wheelR.rotation.x = spin;
-      for (let i = 1; i < wheels.length; i++) wheels[i].rotation.x = s.pedal / S.rf;
-      const ang = s.pedal * (look.bike === "penny" ? 1 / S.rf : 0.95);
-      crankG.rotation.x = ang;
-      // ducking: chest down on the bars, the carrier swings back and down
-      const duck = s.duck;
-      torsoG.rotation.x = 0.3 + duck * 0.85;
-      torsoG.position.set(0, -duck * 0.1, 0);
-      head.rotation.x = -0.25 - duck * 0.55;
+      st.brake = ease(st.brake, s.brake || 0, 8, dt);
+      st.roll = ease(st.roll, s.roll || 0, 12, dt);
+      st.pitch = ease(st.pitch, s.pitch || 0, 12, dt);
+      st.danger = ease(st.danger, s.danger || 0, 7, dt);
+      st.air = ease(st.air, s.air || 0, 10, dt);
+      st.idle = ease(st.idle, v < 0.4 ? 1 : 0, 2.5, dt);
+      const idle = st.idle, go = clamp(v / 3, 0, 1) * (1 - fall), spd = clamp(v / 9, 0, 1);
+
+      // ---- bike: steering, wheels (rolled distance), cranks (pedalling)
+      bk.steerG.rotation.y = -steer * 0.5;
+      const wheel = s.wheel ?? s.pedal ?? 0;
+      for (const w of bk.wheels) w.obj.rotation.x = wheel / w.r;
+      const ang = bk.steerCrank ? wheel / S.rf : (s.pedal || 0) * 0.95;
+      for (const c of bk.cranks) c.rotation.x = ang;
+      // ---- the carrier swings back and down when ducking (exactly as the stack expects)
       carrier.rotation.x = -duck * DUCK_PITCH;
       carrier.position.y = -duck * DUCK_DROP;
       carrier.position.z = -duck * 0.1;
-      // legs: hip → knee → pedal
-      const hy = seat[1] + 0.06, hz = seat[2] + 0.04;
-      for (const side of [-1, 1]) {
-        const phase = ang + (side < 0 ? 0 : Math.PI);
-        const px = side * (PX + 0.02), py = crank[1] + Math.cos(phase) * CR, pz = crank[2] - Math.sin(phase) * CR;
-        hip.set(side * 0.11, hy, hz); b2.set(px, py + 0.07, pz);
-        knee(hip, b2, 0.5, 0.5, k, side);
-        setLimb(side < 0 ? limbs.thighL : limbs.thighR, hip, k);
-        setLimb(side < 0 ? limbs.shinL : limbs.shinR, k, b2);
-        const shoe = side < 0 ? shoeL : shoeR;
-        shoe.position.set(px, py + 0.045, pz);
+
+      // ---- torso: leans in to turns, bobs with the pedals, braces against the tower
+      const breath = Math.sin(t * 2.1);
+      const pT = basePitch + duck * duckAdd - st.brake * 0.14 * (1 - duck) - st.pitch * 0.35 + st.danger * 0.05 + breath * 0.014 * idle - fall * 0.25 - smooth(st.air / 0.5) * 0.08;
+      const rT = lean * (trike ? 0.8 : 0.32) - st.roll * 0.5 + Math.sin(ang) * 0.035 * go;
+      torso.rotation.set(pT, -steer * 0.07 + Math.sin(ang) * 0.03 * go, rT);
+      torso.position.set(0, -duck * 0.08 - (1 - Math.cos(2 * ang)) * 0.005 * go + breath * 0.004 * idle, -st.brake * 0.04);
+      pelvis.rotation.z = Math.sin(ang) * 0.025 * go;
+      // ---- head: stays level, looks where the bars point, glances at a leaning tower
+      const worry = smooth((st.danger - 0.3) / 0.5);
+      const lookT = -steer * 0.45 - Math.sign(st.roll) * 0.45 * worry + idle * (Math.sin(t * 0.53) * 0.35 + Math.sin(t * 1.31) * 0.1);
+      st.look = ease(st.look, lookT, 5, dt);
+      headG.rotation.set(-pT * 0.85 + 0.12 - duck * 0.1 + idle * Math.sin(t * 0.71) * 0.05 + fall * 0.25, st.look, -(bikeLean + rT) * 0.7 + idle * Math.sin(t * 0.4) * 0.05);
+      // ---- face: smile, grit (danger), squint (ducking), gasp (falling or flying)
+      const grit = worry * (1 - fall), squint = duck * (1 - fall) * (1 - worry * 0.5), gasp = Math.max(fall, smooth(st.air / 0.6) * 0.85);
+      const sum = Math.max(1, grit + squint + gasp);
+      const ex = st.ex;
+      ex[0] = ease(ex[0], grit / sum, 10, dt); ex[1] = ease(ex[1], squint / sum, 10, dt); ex[2] = ease(ex[2], gasp / sum, 14, dt);
+      st.blinkT -= dt;
+      if (st.blinkT <= 0) { st.blink = 0.16; st.blinkT = 2 + Math.random() * 3.5; }
+      st.blink = Math.max(0, st.blink - dt);
+      const mi = head.morphTargetInfluences;
+      mi[0] = ex[0]; mi[1] = ex[1]; mi[2] = ex[2];
+      mi[3] = (st.blink > 0 ? Math.sin((1 - st.blink / 0.16) * PI) : 0) * (1 - ex[1]) * (1 - ex[2]);
+      if (prop) prop.rotation.y += dt * (5 + v * 2.5);
+
+      // ---- matrices of the moving parts, in bike space
+      body.updateMatrix(); torso.updateMatrix(); pelvis.updateMatrix(); carrier.updateMatrix();
+      _mT.multiplyMatrices(body.matrix, torso.matrix);
+      _mP.multiplyMatrices(body.matrix, pelvis.matrix);
+      _mC.multiplyMatrices(body.matrix, carrier.matrix);
+      bk.front.updateMatrix(); bk.steerG.updateMatrix();
+      _mF.multiplyMatrices(bk.front.matrix, bk.steerG.matrix);
+      _qF.setFromRotationMatrix(_mF);
+
+      // ---- arms: shoulder, elbow, a fist round the grip (or flailing while falling)
+      // the racer's hands slide from the hoods down to the drops as the courier ducks
+      const dropK = bk.gripsDuck ? smooth((duck - 0.3) / 0.45) : 0;
+      for (const side of [1, -1]) {
+        const g = side > 0 ? bk.grips.L : bk.grips.R;
+        _hp.copy(g.p); _hx.copy(g.ax);
+        if (dropK > 0) { const gd = side > 0 ? bk.gripsDuck.L : bk.gripsDuck.R; _hp.lerp(gd.p, dropK); _hx.lerp(gd.ax, dropK).normalize(); }
+        _hy.set(0, 1, 0);
+        if (bk.steerGrips) { _hp.applyMatrix4(_mF); _hx.applyQuaternion(_qF); _hy.applyQuaternion(_qF); }
+        _hy.addScaledVector(_hx, -_hy.dot(_hx)).normalize();
+        _hz.crossVectors(_hx, _hy);
+        _qh.setFromRotationMatrix(_m.makeBasis(_hx, _hy, _hz));
+        _w.copy(WRIST).applyQuaternion(_qh).add(_hp);
+        _sh.set(side * BODY.shoulder[0], BODY.shoulder[1] + st.danger * 0.03 + breath * 0.006 * idle, BODY.shoulder[2]).applyMatrix4(_mT);
+        if (fall > 0) {
+          _fl.set(side * 0.32, 0.2 + 0.09 * Math.sin(t * 13 + side), 0.08 + 0.14 * Math.cos(t * 9.5 + side * 1.7)).applyQuaternion(torso.quaternion).add(_sh);
+          _w.lerp(_fl, fall);
+        }
+        _pole.set(side * (0.55 + 0.6 * duck + 0.5 * st.brake + 0.6 * st.danger + fall), -0.45, -0.6).applyQuaternion(torso.quaternion);
+        bend(_sh, _w, U, F, _pole, _el);
+        const up = limb(side, "upperL", "upperR"), fo = limb(side, "foreL", "foreR"), hd = limb(side, "handL", "handR");
+        aimBone(up, _sh, _el, _pole, U, false);
+        aimBone(fo, _el, _w, _pole, F, true);
+        if (fall > 0) {
+          _qh.slerp(fo.quaternion, fall);
+          _hp.copy(WRIST).applyQuaternion(_qh).negate().add(_w);
+        }
+        hd.position.copy(_hp); hd.quaternion.copy(_qh);
       }
-      // arms: shoulder → elbow → grip (the grips turn with the handlebar)
-      const steerA = (hb === fb ? -s.steer * 0.5 : 0);
-      for (const side of [-1, 1]) {
-        const gx = side * (look.bike === "racer" ? 0.2 : 0.2), gz = barZ - 0.04 - pivot[2];
-        // rotate the grip around the steering pivot
-        const cx = Math.cos(steerA), sx = Math.sin(steerA);
-        const wx = gx * cx + gz * sx, wz = -gx * sx + gz * cx;
-        const hand = side < 0 ? handL : handR;
-        hand.set(wx + pivot[0], barY + 0.03, wz + pivot[2]);
-        // shoulder in body space → tilt space
-        sh.set(side * 0.2, 0.46, 0.0).applyEuler(torsoG.rotation).add(body.position);
-        sh.y -= duck * 0.1;
-        knee(sh, hand, 0.34, 0.34, k, side, true);
-        setLimb(side < 0 ? limbs.armL : limbs.armR, sh, k);
-        setLimb(side < 0 ? limbs.foreL : limbs.foreR, k, hand);
+
+      // ---- legs: hip, knee, ankle; the shoe rides the pedal and tips with the stroke
+      for (const side of [1, -1]) {
+        const ph = ang + (side > 0 ? 0 : PI);
+        const toe = toeAt(ph) + (bk.steerCrank ? 0.2 : 0);
+        if (bk.steerCrank) {
+          _pd.set(side * bk.pedalX, S.rf + Math.cos(ph) * bk.crankR, S.front + Math.sin(ph) * bk.crankR).applyMatrix4(bk.inv).applyMatrix4(_mF);
+          _qf.setFromEuler(_e.set(toe, 0, 0)).premultiply(_qF);
+        } else {
+          _pd.set(side * bk.pedalX, crankC.y + Math.cos(ph) * bk.crankR, crankC.z + Math.sin(ph) * bk.crankR);
+          _qf.setFromEuler(_e.set(toe, 0, 0));
+        }
+        _an.copy(ANKLE).applyQuaternion(_qf).add(_pd);
+        _hip.set(side * BODY.hip[0], BODY.hip[1], BODY.hip[2]).applyMatrix4(_mP);
+        _pole.set(side * 0.14, 0.35, 1);
+        bend(_hip, _an, L1, L2, _pole, _kn);
+        aimBone(limb(side, "thighL", "thighR"), _hip, _kn, _pole, L1, false);
+        aimBone(limb(side, "shinL", "shinR"), _kn, _an, _pole, L2, true);
+        const ft = limb(side, "footL", "footR");
+        ft.position.copy(_pd); ft.quaternion.copy(_qf);
+        // the spare pedals of the tandem's front cranks
+        if (bk.spare) limb(side, "spareL", "spareR").position.set(side * bk.spare.x, bk.spare.c.y + Math.cos(ph) * bk.spare.R, bk.spare.c.z + Math.sin(ph) * bk.spare.R);
+        // rubber straps from the harness down to the rack
+        _a.set(side * 0.105, 0.17, -0.13).applyMatrix4(_mT);
+        _b.set(side * 0.155, shelfY - 0.07, -0.065).applyMatrix4(_mC);
+        _back.set(0, 0, -1).applyQuaternion(torso.quaternion);
+        const sb = limb(side, "strapL", "strapR");
+        aimBone(sb, _a, _b, _back, 1, false);
+        sb.scale.y = Math.max(0.001, _a.distanceTo(_b));
       }
-      if (extra) extra.rotation.z = Math.sin(s.pedal * 0.6) * 0.06;
+
+      // ---- the dog: looks around, ears flap in the wind, tail wags, tongue out
+      if (bk.dog) {
+        dogB.position.y = bk.dog.y + Math.abs(Math.sin(t * 8)) * 0.008 * go;
+        dogB.rotation.z = -lean * 0.3;
+        dogHead.rotation.set(-0.08 + Math.sin(t * 6.5) * 0.04 * go - fall * 0.3, -steer * 0.6 + idle * Math.sin(t * 0.8) * 0.5 + fall * 0.5, Math.sin(t * 0.9) * 0.16);
+        const flap = Math.sin(t * 15) * 0.22 * spd + Math.sin(t * 2.3) * 0.04;
+        earL.rotation.set(spd * 1.15 + flap + fall, 0, 0.12 + spd * 0.25);
+        earR.rotation.set(spd * 1.15 + Math.sin(t * 15 + 1.3) * 0.22 * spd + Math.sin(t * 2.3 + 1) * 0.04 + fall, 0, -0.12 - spd * 0.25);
+        st.wag += dt * (9 + 7 * go);
+        tail.rotation.set(-0.55, 0, Math.sin(st.wag) * 0.6);
+        tongue.rotation.x = Math.sin(t * 10) * 0.18 - 0.1;
+        tongue.scale.y = 1 + Math.sin(t * 10) * 0.12 + spd * 0.25;
+      }
     },
     dispose() {
       root.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+      skeleton.dispose();
     },
   };
-  rider.pose({ x: 0, y: 0, z: 0, h: 0, lean: 0, steer: 0, pedal: 0, duck: 0, v: 0, down: 0 });
+  rider.pose({ x: 0, y: 0, z: 0, h: 0, lean: 0, steer: 0, pedal: 0, wheel: 0, duck: 0, v: 0, down: 0 });
   return rider;
-}
-
-const xyz = (p) => ({ x: p[0], y: p[1], z: p[2] });
-const _d = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _side = new THREE.Vector3(), _mid = new THREE.Vector3();
-function setLimb(m, a, b) {
-  _d.subVectors(b, a);
-  const len = _d.length();
-  m.position.copy(a);
-  m.quaternion.setFromUnitVectors(_up, _d.normalize());
-  m.scale.set(1, len, 1);
-}
-/** Where the middle joint goes for a two-bone limb from a to b (forward for knees, down and out for elbows). */
-function knee(a, b, l1, l2, out, side, arm = false) {
-  _d.subVectors(b, a);
-  const dist = Math.min(_d.length(), l1 + l2 - 0.001);
-  const along = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist);
-  const off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-  _d.normalize();
-  // the bend direction: perpendicular to the limb, pointing forward-up (knee) or down-out (elbow)
-  if (arm) _side.set(side * 0.5, -1, -0.2); else _side.set(side * 0.18, 0.5, 1);
-  _side.addScaledVector(_d, -_side.dot(_d)).normalize();
-  out.copy(a).addScaledVector(_d, along).addScaledVector(_side, off);
-  return out;
-}
-
-function teddy(mats, shadows) {
-  const b = new Builder(), fur = 0xc8935a;
-  b.add(G.sphere(0.2, 12, 10), fur, { y: 0.22, sy: 1.1, ao: 0.2 });
-  b.add(G.sphere(0.17, 12, 10), fur, { y: 0.55, ao: 0.1 });
-  for (const s of [-1, 1]) { b.add(G.sphere(0.065, 8, 6), fur, { x: s * 0.13, y: 0.7, ao: 0 }); b.add(G.sphere(0.07, 8, 6), fur, { x: s * 0.2, y: 0.3, z: 0.14, sz: 1.8, ao: 0 }); b.add(G.sphere(0.08, 8, 6), fur, { x: s * 0.13, y: 0.02, z: 0.12, sy: 1.8, ao: 0 }); b.add(G.sphere(0.022, 6, 4), 0x2b2b3a, { x: s * 0.06, y: 0.58, z: 0.15, ao: 0 }); }
-  b.add(G.sphere(0.07, 8, 6), 0xf1dcc0, { y: 0.52, z: 0.14, sz: 0.7, ao: 0 });
-  b.add(G.sphere(0.025, 6, 4), 0x2b2b3a, { y: 0.54, z: 0.2, ao: 0 });
-  b.add(G.torus(0.14, 0.03, 6, 12), 0xe8483f, { y: 0.4, rx: Math.PI / 2, ao: 0 });
-  const m = new THREE.Mesh(b.build(), mats.matte);
-  m.castShadow = shadows;
-  return m;
 }
 
 /** Where the top of a bike's carrier is above the road (for other code that needs it). */

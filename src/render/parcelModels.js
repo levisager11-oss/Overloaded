@@ -44,6 +44,11 @@ const MODELS = {
     }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.add(G.box(0.06, h, 0.06, 0.012), tint(WOOD, 0.12), { x: sx * (w / 2 - 0.02), y: h / 2, z: sz * (w / 2 - 0.02) });
     m.add(G.box(w, 0.035, w, 0.012), tint(WOOD, 0.1), { y: h - 0.018, ao: 0 });
+    // slats on the lid, hand holes in the sides and a stencilled mark
+    for (let i = -1; i <= 1; i++) m.add(G.hard(0.012, 0.004, w - 0.02), WOOD_D, { x: i * w * 0.27, y: h + 0.0005, ao: 0 });
+    for (const s of [-1, 1]) m.add(G.hard(0.16, 0.04, 0.012), 0x4a3320, { x: 0, y: h * 0.72, z: s * (w / 2 + 0.002), ao: 0 });
+    m.add(G.hard(0.14, 0.1, 0.006), 0xfffaf0, { x: -w * 0.2, y: h * 0.4, z: w / 2 + 0.003, ao: 0 });
+    m.add(G.hard(0.1, 0.014, 0.006), INK, { x: -w * 0.2, y: h * 0.42, z: w / 2 + 0.007, ao: 0 });
   },
   mailbag: (B, p) => {
     const m = B.matte, r = p.w / 2, h = p.h;
@@ -206,7 +211,7 @@ const MODELS = {
     for (const s of [-1, 1]) { g.add(G.sphere(0.028, 8, 6), 0x222233, { x: s * 0.09, y: 0.62, z: 0.3, ao: 0 }); g.add(G.sphere(0.1, 8, 6), tint(y, -0.06), { x: s * 0.3, y: 0.26, z: -0.02, sx: 0.3, sy: 0.7, sz: 1.3, ao: 0 }); }
   },
   disco: (B, p) => {
-    const flat = G.ico(0.25, 2).clone().toNonIndexed(); flat.computeVertexNormals(); flat.computeBoundingBox();
+    const flat = G.ico(0.25, 2).clone(); flat.computeVertexNormals(); flat.computeBoundingBox();
     B.metal.add(flat, 0xdfe6f5, { y: 0.26, ao: 0, paint: (x, y, z) => [0xdfe6f5, 0xbcd7ff, 0xffd6f0, 0xfff3c0][Math.abs(Math.floor(x * 31 + y * 17 + z * 13)) % 4] });
     B.matte.add(G.cyl(0.05, 0.05, 0.05, 10), 0x3a3f52, { y: p.h - 0.035, ao: 0 });
     B.matte.add(G.torus(0.14, 0.03, 6, 16), 0x3a3f52, { y: 0.03, rx: Math.PI / 2, ao: 0 });

@@ -205,7 +205,7 @@ function menuFrame(dt) {
   m.t += dt;
   worldAt(G.track, MENU_S, 0, m.P);
   const P = m.P;
-  m.rider.pose({ x: P.x, y: P.y, z: P.z, h: P.h, lean: Math.sin(m.t * 0.9) * 0.02, steer: Math.sin(m.t * 0.6) * 0.25, pedal: Math.sin(m.t * 1.4) * 0.5, duck: 0, v: 0, down: 0, fallSide: 1 }, dt);
+  m.rider.pose({ x: P.x, y: P.y, z: P.z, h: P.h, lean: Math.sin(m.t * 0.9) * 0.02, steer: Math.sin(m.t * 0.6) * 0.25, pedal: Math.sin(m.t * 1.4) * 0.5, wheel: 0, duck: 0, v: 0, down: 0, fallSide: 1 }, dt);
   m.fake.roll = Math.sin(m.t * 1.25) * 0.085 + Math.sin(m.t * 0.53) * 0.04;
   m.fake.pitch = Math.sin(m.t * 0.8 + 1) * 0.035;
   m.fake.flex = Math.sin(m.t * 2.1) * 0.05;

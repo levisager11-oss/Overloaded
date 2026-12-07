@@ -73,6 +73,8 @@ export const audio = {
   strap() { for (let i = 0; i < 6; i++) tone(500 + i * 130, 0.04, "square", 0.07, i * 0.03); tone(1320, 0.3, "triangle", 0.14, 0.2); },
   tick(n) { tone(n <= 3 ? 1320 : 880, 0.07, "square", 0.1); },
   count(go) { if (go) { tone(1046, 0.4, "triangle", 0.25); tone(1568, 0.5, "sine", 0.15, 0.02); } else tone(523, 0.16, "triangle", 0.22); },
+  /** The tower creaks when it leans close to the edge. k: 0..1 how close. */
+  creak(k = 1) { const f = 150 + Math.random() * 60; noise(0.28, 900 + Math.random() * 400, 0.09 * k, 0, "bandpass", 7, 600); tone([f, f * 0.78], 0.26, "sawtooth", 0.03 * k, 0, 0.04); tone([f * 2.01, f * 1.6], 0.2, "triangle", 0.025 * k, 0.04, 0.03); },
   meow() { tone([720, 980], 0.12, "sawtooth", 0.07); tone([980, 560], 0.28, "sawtooth", 0.07, 0.12); },
   bank() { [0, 2, 4, 5].forEach((k, i) => tone(NOTES[k], 0.2, "triangle", 0.2, i * 0.07)); noise(0.25, 5000, 0.1, 0.1, "highpass"); },
   bell(kind = "ding") {

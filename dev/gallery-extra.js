@@ -7,17 +7,34 @@ import { PARCELS } from "../src/data/parcels.js";
 export async function setup(eng, mats, q) {
   const what = q.get("what");
   if (what === "riders") {
+    // all six bikes, or one close up: &bike=city. Pose: duck, lean, steer, h, crank (radians), v,
+    // brake, roll, pitch, danger, down, side, air, t (seconds of easing). Look: hat, paint, jersey.
     const hats = ["helmet", "cap", "beanie", "chef", "tophat", "viking", "propeller", "pirate", "crown"];
-    const paints = ["red", "sky", "sun", "mint", "pink", "violet"], jerseys = ["orange", "teal", "berry", "lime", "navy", "white"];
-    const duck = Number(q.get("duck") || 0);
-    BIKE_IDS.forEach((bike, i) => {
-      const r = createRider({ bike, paint: paints[i], jersey: jerseys[i], hat: hats[i + Number(q.get("hat") || 0)] }, mats);
-      r.pose({ x: i * 2.2, y: 0, z: 0, h: Number(q.get("h") || 0.6), lean: Number(q.get("lean") || 0), steer: Number(q.get("steer") || 0), pedal: i * 0.37, duck, v: 5, down: 0 });
+    const paints = ["red", "sky", "sun", "mint", "pink", "violet", "cream", "night", "gold"], jerseys = ["orange", "teal", "berry", "lime", "navy", "white", "black"];
+    const num = (k, d = 0) => (q.get(k) === null ? d : Number(q.get(k)));
+    const one = q.get("bike");
+    const list = one ? [one] : BIKE_IDS;
+    const stats = { tris: {}, meshes: {} };
+    list.forEach((bike, i) => {
+      const k = BIKE_IDS.indexOf(bike);
+      const look = { bike, paint: q.get("paint") || paints[k % paints.length], jersey: q.get("jersey") || jerseys[k % jerseys.length], hat: q.get("hatId") || hats[(k + num("hat")) % hats.length] };
+      const r = createRider(look, mats);
+      const crank = num("crank", k * 0.9);
+      const pedal = crank / (bike === "penny" ? 1 / 0.74 : 0.95);
+      const s = { x: one ? 0 : i * 2.2, y: num("air"), z: 0, h: num("h", 0.6), lean: num("lean"), steer: num("steer"), pedal, duck: num("duck"), v: num("v", 5),
+        down: num("down"), fallSide: num("side", 1), brake: num("brake"), roll: num("roll"), pitch: num("pitch"), danger: num("danger"), air: num("air") };
+      const steps = Math.round(num("t", 3) * 60);
+      for (let j = 0; j < steps; j++) r.pose(s, 1 / 60);
+      let tris = 0, meshes = 0;
+      r.root.traverse((o) => { if (o.isMesh && o.visible) { meshes++; tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
+      stats.tris[bike] = Math.round(tris); stats.meshes[bike] = meshes;
       let y = 0;
-      for (const id of ["box_m", "tank", "cake"].slice(0, Number(q.get("n") || 3))) { const p = makeParcel(id, mats); p.position.y = y; y += PARCELS[id].h; r.stackRoot.add(p); }
+      for (const id of ["box_m", "tank", "cake"].slice(0, num("n", 3))) { const p = makeParcel(id, mats); p.position.y = y; y += PARCELS[id].h; r.stackRoot.add(p); }
       eng.scene.add(r.root);
     });
-    return { cx: 5.5, cz: 0, dist: Number(q.get("d") || 11), cy: 1.2 };
+    window.__riderStats = stats;
+    if (one) return { cx: num("cx"), cz: num("cz"), dist: num("d", 3.6), cy: num("cy", 1.0) };
+    return { cx: 5.5, cz: 0, dist: num("d", 11), cy: 1.2 };
   }
   return { cx: 0, cz: 0, dist: 8, cy: 1 };
 }
@@ -76,5 +93,5 @@ export async function setupProps(eng, mats, q) {
     const b = B[k]; if (!b) continue; const g = b.build(); if (!g) continue;
     const mesh = new THREE.Mesh(g, mats[k === "light" ? "lit" : k]); mesh.castShadow = k !== "glow" && k !== "glass"; mesh.receiveShadow = true; eng.scene.add(mesh);
   }
-  return { cx: (x - 0.8) / 2, cz: 0, dist: Number(q.get("d") || x * 0.9 + 4), cy: Number(q.get("cy") || 1.5) };
+  return { cx: q.has("cx") ? Number(q.get("cx")) : (x - 0.8) / 2, cz: 0, dist: Number(q.get("d") || x * 0.9 + 4), cy: Number(q.get("cy") || 1.5) };
 }
