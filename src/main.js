@@ -34,6 +34,9 @@ const canvas = document.getElementById("c"), ui = document.getElementById("ui"),
 const params = new URLSearchParams(location.search);
 const DEV = import.meta.env.DEV;
 const TURBO = DEV ? Number(params.get("turbo") || 1) : 1;   // development: several steps per picture, for slow test machines
+// Recording mode for promo videos (?record=1, see record.js): the autopilot rides, nothing else changes for players.
+const REC = params.get("record") === "1";
+let recHook = null;
 initLang();
 
 // ------------------------------------------------------------------ picture quality
@@ -291,6 +294,7 @@ function endSession() {
 }
 
 function onRideEvent(e) {
+  recHook?.(e);
   const hints = save.data.hints, ctx = G.ctx;
   switch (e.t) {
     case "pick":
@@ -328,7 +332,7 @@ function rideFrame(dt, now) {
     }
   }
   // paused in a race the world goes on: the courier brakes and waits
-  const inp = G.done ? { steer: 0, brake: false, duck: false } : G.paused ? { steer: 0, brake: true, duck: false } : DEV && params.has("bot") ? bot(ses) : input.read(dt);
+  const inp = G.done ? { steer: 0, brake: false, duck: false } : G.paused ? { steer: 0, brake: true, duck: false } : (DEV && params.has("bot")) || REC ? bot(ses) : input.read(dt);
   if (input.take("bell")) ses.bell();
   ses.update(dt, inp, counting);
   const v = ses.view();
@@ -357,7 +361,7 @@ function rideFrame(dt, now) {
   }
 }
 
-// A simple autopilot for trying things out (only in development, with ?bot).
+// A simple autopilot for trying things out (only in development, with ?bot) and for recording mode.
 let botD = 0;
 function bot(ses) {
   const b = ses.run.bike, v = ses.view();
@@ -600,6 +604,12 @@ window.addEventListener("contextmenu", (e) => { if (e.target.tagName !== "INPUT"
   await wait(60);
   loading.remove();
   window.__ready = true;
+  if (REC) {
+    const m = await import("./record.js");
+    m.seedRandom();
+    m.startRecording({ ride: (ctx) => ride(ctx), G, onEvent: (fn) => { recHook = fn; },
+      give: (ids) => { const st = G.ses.run.stack; for (const id of ids) addParcel(st, id); recompute(st); } });
+  }
   if (DEV) {
     window.__game = { G, app, eng, save, menu, nav, hud, jump: (s, d = 0) => { placeBike(G.ses.run.bike, G.track, s, d); G.ses.run.lastS = s; },
       // pictures for the store page: a tall stack that holds still (strapped down for a long time)
