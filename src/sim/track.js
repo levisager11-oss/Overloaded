@@ -3,7 +3,7 @@
 // offset d to the right of its middle.
 import { clamp } from "../util.js";
 
-export const SURF = { asphalt: 0, cobble: 1, gravel: 2, planks: 3, wet: 4, sand: 5, bricks: 6 };
+export const SURF = { asphalt: 0, cobble: 1, gravel: 2, planks: 3, wet: 4, sand: 5, bricks: 6, slick: 7 };
 export const SURF_NAMES = Object.keys(SURF);
 
 /** How each surface rides: top speed, how much it shakes the stack, how well tyres hold. */
@@ -15,7 +15,12 @@ export const SURF_PROPS = [
   { speed: 1, shake: 0, grip: 0.62 },     // wet
   { speed: 0.74, shake: 0.2, grip: 0.7 }, // sand
   { speed: 0.98, shake: 0.22, grip: 1 },  // bricks
+  { speed: 0.96, shake: 0.35, grip: 0.55 }, // slick: wet planks on the docks
 ];
+/** Surfaces that slow a bike down because they give way under the tyres (chunky tyres help). */
+export const LOOSE = new Set([SURF.gravel, SURF.sand]);
+/** Surfaces where grippy tyres help. */
+export const WET = new Set([SURF.wet, SURF.slick]);
 
 /**
  * Collects a route piece by piece. Lengths in metres, bends in degrees (left() and right()),
@@ -50,8 +55,10 @@ export class RouteBuilder {
   gate(at, kind, clear, from = -99, to = 99) { return this._f({ t: "gate", s: at, kind, clear, from, to }); }
   /** A bump: "hump" (speed bump), "ramp" (a little jump), "curb", "rails". */
   bump(at, kind = "hump") { return this._f({ t: "bump", s: at, kind }); }
-  /** Side wind over a stretch. power > 0 blows to the right. */
-  wind(at, len, power) { return this._f({ t: "wind", s: at, e: this.segStart + at + len, power }); }
+  /** Side wind over a stretch. power > 0 blows to the right. gust: comes in sharp gusts (the beach). */
+  wind(at, len, power, gust = 0) { return this._f({ t: "wind", s: at, e: this.segStart + at + len, power, gust }); }
+  /** A puddle: riding through it makes the bike slide for a moment. r: its half length in metres. */
+  puddle(at, d = 0, r = 1.5) { return this._f({ t: "puddle", s: at, d, r }); }
   /** A strap to pick up: holds the stack tight for a while. */
   strap(at, d = 0) { return this._f({ t: "strap", s: at, d }); }
   /** Where parcels are handed over. Without a call, the last 26 m of the route. */

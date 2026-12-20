@@ -113,6 +113,8 @@ export function roadMaterials(aniso = 4) {
     mk(asphalt([62, 68, 92]), 0.16, { metalness: 0.1 }),
     mk(sand, 0.95),
     mk(bricks, 0.82),
+    // wet planks on the docks: darker, with shiny wet patches
+    mk((g, sz) => { planks(g, sz); g.fillStyle = "rgba(40,48,70,0.42)"; g.fillRect(0, 0, sz, sz); blotches(g, sz, r, 6, "150,175,210", 0.22, 34); }, 0.2, { metalness: 0.08 }),
   ];
 }
 

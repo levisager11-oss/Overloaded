@@ -11,7 +11,8 @@ const _w = {}, _s = {};
 
 /**
  * mode: "route" (against the clock), "endless" (the shift), "race" (online).
- * opts: { track, mode, seed, silly: ids of surprise parcels, bike: stats, time: seconds, startD }
+ * opts: { track, mode, seed, silly: ids of surprise parcels, bike: stats, time: seconds, startD,
+ *   gentle: the first ride (walls and things only nudge, nothing crashes), home: parcels of the district }
  */
 export function createRun(opts) {
   const { track, mode = "route", seed = 1 } = opts;
@@ -26,16 +27,18 @@ export function createRun(opts) {
     hearts: mode === "endless" ? 3 : 0,
     state: "ready",                       // ready → riding → done
     result: null,
-    picks: [], obsts: [], gates: [], bumps: [], winds: [], straps: [], drops: [],
+    picks: [], obsts: [], gates: [], bumps: [], winds: [], straps: [], drops: [], puddles: [],
+    gentle: !!opts.gentle,
     events: [],
-    stats: { picked: 0, dropped: 0, crashes: 0, ducks: 0, gatesHit: 0, bumped: 0, maxCm: 0, deliveries: 0, strapUses: 0, bestBank: 0 },
+    stats: { picked: 0, dropped: 0, crashes: 0, ducks: 0, gatesHit: 0, bumped: 0, maxCm: 0, deliveries: 0, strapUses: 0, bestBank: 0, puddles: 0, jumps: 0, cleanJumps: 0 },
     delivered: [],                        // endless: everything handed over so far
     bankPoints: 0, bankCm: 0, bestCm: 0,
-    next: { pick: 0, obst: 0, gate: 0, bump: 0, strap: 0, drop: 0 },
+    next: { pick: 0, obst: 0, gate: 0, bump: 0, strap: 0, drop: 0, puddle: 0 },
     lastS: 0, wind: 0, windT: rand() * 10,
   };
   for (const f of track.feats) {
-    if (f.t === "pick") { worldAt(track, f.s, f.d, _w); run.picks.push({ s: f.s, d: f.d, id: parcelForSlot(f.slot, rand, silly), x: _w.x, y: _w.y, z: _w.z, got: false }); }
+    if (f.t === "pick") { worldAt(track, f.s, f.d, _w); run.picks.push({ s: f.s, d: f.d, id: parcelForSlot(f.slot, rand, silly, opts.home), x: _w.x, y: _w.y, z: _w.z, got: false }); }
+    else if (f.t === "puddle") run.puddles.push({ ...f, wet: false });
     else if (f.t === "obst") { worldAt(track, f.s, f.d, _w); run.obsts.push({ ...f, x: _w.x, y: _w.y, z: _w.z, h: _w.h }); }
     else if (f.t === "gate") run.gates.push({ ...f, done: false });
     else if (f.t === "bump") run.bumps.push({ ...f });
@@ -63,7 +66,8 @@ export function stepRun(run, input) {
   const wasDuck = stack.duck > 0.5;
   let crash = 0;
   stepBike(bike, track, input, DT, stack.M, (kind, power) => {
-    if (kind === "crash") crash = Math.max(crash, power);
+    if (kind === "crash" && !run.gentle) crash = Math.max(crash, power);
+    else if (kind === "crash") { bike.v *= 0.5; bike.kickRoll += (bike.d > 0 ? -1 : 1) * 0.12; events.push({ t: "wall", power }); }
     else events.push({ t: kind, power });
   });
   if (run.ext) { bike.kickRoll += run.ext.roll; bike.kickPitch += run.ext.pitch; bike.v *= run.ext.slow; run.ext = null; }
@@ -94,7 +98,7 @@ export function stepRun(run, input) {
       if (Math.abs(o.s - s1) > o.r + 2) continue;
       const vn = hitRound(bike, o.x, o.z, o.r);
       if (vn < 0) continue;
-      if (vn > 5 && bike.safe <= 0) { crash = Math.max(crash, vn); o.hit = true; }
+      if (vn > 5 && bike.safe <= 0 && !run.gentle) { crash = Math.max(crash, vn); o.hit = true; }
       else {
         bike.v *= 0.86;
         const side = Math.sign(o.d - bike.d) || 1;
@@ -109,7 +113,7 @@ export function stepRun(run, input) {
       g.done = true;
       if (bike.d < g.from || bike.d > g.to) continue;
       const seat = bike.stats.seat || 0;
-      if (headHeight(stack, seat) > g.clear + 0.05 && bike.safe <= 0) { crash = Math.max(crash, 8); events.push({ t: "gatehit", kind: g.kind, n: 0, head: true }); continue; }
+      if (headHeight(stack, seat) > g.clear + 0.05 && bike.safe <= 0 && !run.gentle) { crash = Math.max(crash, 8); events.push({ t: "gatehit", kind: g.kind, n: 0, head: true }); continue; }
       const fell = shear(stack, g.clear, seat, bike.stats.hold, []);
       if (fell.length) { run.stats.gatesHit++; dropped(run, fell, "gate"); events.push({ t: "gatehit", kind: g.kind, n: fell.length }); }
       else if (stack.duck > 0.5 && stack.count) { run.stats.ducks++; events.push({ t: "ducked", kind: g.kind }); }
@@ -117,19 +121,37 @@ export function stepRun(run, input) {
     // bumps in the road
     for (const u of near(run.bumps, "bump", run, s1, 4)) {
       if (!(s0 < u.s && s1 >= u.s) || bike.air > 0.05) continue;
-      const k = clamp(bike.v / 10, 0.2, 1.3);
-      if (u.kind === "ramp") { bike.vy = 2.2 + bike.v * 0.32; bike.air = 0.01; bike.kickPitch -= 0.18 * k; }
-      else if (u.kind === "rails") { bike.kickRoll += (run.rand() - 0.5) * 0.5 * k; bike.kickPitch += 0.08 * k; }
-      else { bike.vy = 1.2 + bike.v * 0.12; bike.air = 0.01; bike.kickPitch += 0.3 * k; }
+      const k = clamp(bike.v / 10, 0.2, 1.3), soft = bike.stats.soft || 1;
+      if (u.kind === "ramp") { bike.vy = 2.2 + bike.v * 0.32; bike.air = 0.01; bike.kickPitch -= 0.18 * k * soft; run.stats.jumps++; run.jumpN = stack.count; run.jumpT = run.time; }
+      else if (u.kind === "rails") { bike.kickRoll += (run.rand() - 0.5) * 0.5 * k * soft; bike.kickPitch += 0.08 * k * soft; }
+      else { bike.vy = 1.2 + bike.v * 0.12; bike.air = 0.01; bike.kickPitch += 0.3 * k * soft; }
       events.push({ t: "bump", kind: u.kind, power: k });
     }
   }
-  // side wind comes in gusts
+  // puddles: the tyres float for a moment and the bike slides sideways
+  if (alive) for (const p of near(run.puddles, "puddle", run, s1, 4)) {
+    const inside = Math.abs(p.s - s1) < p.r && Math.abs(p.d - bike.d) < p.r * 0.8 + 0.2 && bike.air < 0.05;
+    if (inside && !p.wet) {
+      p.wet = true;
+      const k = clamp(bike.v / 10, 0.3, 1.3), side = Math.sign(bike.steer) || (run.rand() < 0.5 ? -1 : 1);
+      const calm = clamp(1 / (bike.stats.wet || 1), 0.45, 1);
+      bike.slip = 0.85 * calm;
+      bike.drift = side * (0.7 + bike.v * 0.09) * calm;
+      bike.kickRoll += side * 0.13 * k * calm;
+      run.stats.puddles++;
+      worldAt(track, p.s, p.d, _w);
+      events.push({ t: "splash", x: _w.x, y: _w.y, z: _w.z, power: k });
+    } else if (!inside && p.wet && Math.abs(p.s - s1) > p.r + 1) p.wet = false;
+  }
+  // a jump that lands with nothing lost
+  if (run.jumpT && bike.air <= 0 && run.time - run.jumpT > 0.25) { if (stack.count >= run.jumpN && stack.count > 0) run.stats.cleanJumps++; run.jumpT = 0; }
+  // side wind comes in gusts (at the beach in sharp ones)
   let wind = 0;
   for (const w of run.winds) if (s1 >= w.s && s1 <= w.e) {
     run.windT += DT;
     const edge = Math.min(1, (s1 - w.s) / 8, (w.e - s1) / 8);
-    wind = w.power * edge * (0.55 + 0.45 * Math.sin(run.windT * 1.7) * Math.sin(run.windT * 0.61 + 1));
+    const wave = Math.sin(run.windT * 1.7) * Math.sin(run.windT * 0.61 + 1);
+    wind = w.power * edge * (w.gust ? 0.25 + 1.05 * Math.pow(Math.max(0, Math.sin(run.windT * 1.15) * Math.sin(run.windT * 0.43 + 2)), 0.6) : 0.55 + 0.45 * wave);
   }
   run.wind = wind;
 
@@ -228,7 +250,7 @@ export function finish(run, why) {
     delivered = ok ? st.items.map((it) => ({ id: it.id, cond: it.cond })) : [];
     const sc = scoreParcels(delivered);
     cm = sc.cm;
-    timeBonus = ok && run.mode === "route" ? Math.round(run.clock * 4) : 0;
+    timeBonus = ok && run.mode === "route" && !run.gentle ? Math.round(run.clock * 4) : 0;
     clean = ok && run.stats.dropped === 0 && delivered.length >= 3;
     points = Math.round((sc.points + cm / 2 + timeBonus) * (clean ? 1.25 : 1));
     if (!delivered.length) points = 0;

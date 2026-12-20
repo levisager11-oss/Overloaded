@@ -1,8 +1,8 @@
 // A quick check of the room rules. Start the relay locally first:
 //   npx wrangler dev --port 8787 --local --var MIN_RACE_S:0
 const U = "ws://localhost:8787";
-const open = (code, create, v = 1) => new Promise((res) => {
-  const ws = new WebSocket(`${U}/room/${code}?create=${create}&v=${v}`, { headers: { Origin: "http://localhost:5199" } });
+const open = (code, create, v = 1, f = 0) => new Promise((res) => {
+  const ws = new WebSocket(`${U}/room/${code}?create=${create}&v=${v}${f ? `&f=${f}` : ""}`, { headers: { Origin: "http://localhost:5199" } });
   const c = { ws, log: [], closed: null };
   ws.onmessage = (e) => c.log.push(JSON.parse(e.data));
   ws.onopen = () => res(c);
@@ -35,4 +35,13 @@ A.ws.close(); await wait(400);
 console.log("after host left: host", last(B, "room").host, "players", last(B, "room").players.length, "gone", JSON.stringify(last(B, "gone")));
 B.ws.close(); await wait(400);
 const J = await open("TEST", 0); await wait(300); console.log("join emptied room:", JSON.stringify(J.log));
+// routes from 2.0: only while everyone in the room knows them (f=2); an older game is told to reload
+const N1 = await open("NEWR", 1, 1, 2); N1.ws.send(JSON.stringify({ t: "hello", name: "New", look: {} })); await wait(300);
+const O1 = await open("NEWR", 0); O1.ws.send(JSON.stringify({ t: "hello", name: "Old", look: {} })); await wait(300);
+N1.ws.send(JSON.stringify({ t: "route", id: "docks" })); await wait(200); console.log("docks with an older game in the room (want oldtown):", last(N1, "room").route);
+O1.ws.close(); await wait(400);
+N1.ws.send(JSON.stringify({ t: "route", id: "docks" })); await wait(200); console.log("docks with only new games (want docks):", last(N1, "room").route);
+const O2 = await open("NEWR", 0); await wait(300); console.log("older game joining a docks room (want old):", JSON.stringify(O2.log), O2.closed);
+const N2 = await open("NEWR", 0, 1, 2); N2.ws.send(JSON.stringify({ t: "hello", name: "New2", look: {} })); await wait(300); console.log("new game joining (want docks, 2 players):", last(N2, "room").route, last(N2, "room").players.length);
+N1.ws.close(); N2.ws.close(); await wait(300);
 process.exit(0);

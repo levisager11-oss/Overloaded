@@ -21,7 +21,7 @@ const _kn = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector
 const toeAt = (phase) => 0.16 - 0.17 * Math.cos(phase - 1.3);
 
 /** Builds a courier. look: { bike, paint, jersey, hat, bell }. */
-export function createRider(look, mats, { shadows = true } = {}) {
+export function createRider(look, mats, { shadows = true, parts: fitted } = {}) {
   look = cleanLook(look);
   const stats = BIKES[look.bike];
   const paint = PAINTS[look.paint].hex, jersey = JERSEYS[look.jersey].hex;
@@ -30,7 +30,7 @@ export function createRider(look, mats, { shadows = true } = {}) {
   const mk = (b, mat) => { const m = new THREE.Mesh(b.build ? b.build() : b, mat); m.castShadow = shadows; m.receiveShadow = false; return m; };
 
   // ---- the bike
-  const bk = buildBike(look.bike, paint, jersey, mats, mk);
+  const bk = buildBike(look.bike, paint, jersey, mats, mk, fitted);
   const S = bk.S;
   for (const o of bk.static) tilt.add(o);
   tilt.add(bk.front, bk.wheels[0].obj, ...bk.cranks);
@@ -130,7 +130,7 @@ export function createRider(look, mats, { shadows = true } = {}) {
       const fall = s.down > 0 ? Math.min(1, st.fall + dt * 5) : Math.max(0, st.fall - dt * 4);
       st.fall = fall;
       // the cargo trike stands on three wheels: it hardly leans, its rider leans instead
-      const trike = look.bike === "cargo", bikeLean = trike ? lean * 0.15 : lean;
+      const trike = (BIKES[look.bike]?.base ?? look.bike) === "cargo", bikeLean = trike ? lean * 0.15 : lean;
       tilt.rotation.z = bikeLean + fall * 1.35 * (s.fallSide || 1);
       tilt.position.y = -fall * 0.05;
       st.brake = ease(st.brake, s.brake || 0, 8, dt);

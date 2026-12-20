@@ -216,6 +216,65 @@ const MODELS = {
     B.matte.add(G.cyl(0.05, 0.05, 0.05, 10), 0x3a3f52, { y: p.h - 0.035, ao: 0 });
     B.matte.add(G.torus(0.14, 0.03, 6, 16), 0x3a3f52, { y: 0.03, rx: Math.PI / 2, ao: 0 });
   },
+  lobster: (B, p) => {
+    const m = B.matte, h = p.h, w = p.w, slat = 0xc9955c;
+    m.add(G.box(w, 0.05, w * 0.8, 0.01), WOOD_D, { y: 0.025, ao: 0.2 });
+    for (let i = 0; i < 6; i++) { const a = (i / 5) * Math.PI; m.add(G.box(w + 0.02, 0.04, 0.06, 0.01), i % 2 ? slat : tint(slat, -0.1), { y: 0.04 + Math.sin(a) * (h - 0.1), z: -Math.cos(a) * w * 0.38, rx: -a + Math.PI / 2, ao: 0 }); }
+    for (const sx of [-1, 1]) m.add(G.cyl(w * 0.4, w * 0.4, 0.03, 16, false), 0x2e6f8a, { x: sx * w * 0.5, y: 0.05, ao: 0, rz: Math.PI / 2, sy: 1, sz: 1 });
+    const L = 0xe8483f;
+    m.add(G.sphere(0.12, 10, 8), L, { y: 0.17, sx: 1.6, sz: 0.8, ao: 0.1 });
+    for (const sx of [-1, 1]) { m.add(G.sphere(0.06, 8, 6), L, { x: sx * 0.26, y: 0.2, z: 0.08, sx: 1.4, ao: 0 }); m.rod([sx * 0.14, 0.18, 0.04], [sx * 0.24, 0.2, 0.08], 0.022, L); }
+    for (const sx of [-1, 1]) m.add(G.cyl(0.004, 0.004, 0.22, 4), L, { x: sx * 0.05, y: 0.3, z: 0.1, rx: -0.6, rz: sx * 0.4, ao: 0 });
+    m.add(G.box(w * 0.5, 0.03, 0.02, 0.005), 0xfffaf0, { y: h - 0.02, ao: 0 });
+  },
+  fish: (B, p) => {
+    const m = B.matte, h = p.h, w = p.w;
+    m.add(G.box(w, h * 0.8, w * 0.7, 0.03, 2), 0xf5f7fa, { y: h * 0.4, ao: 0.25 });
+    m.add(G.box(w * 0.9, 0.04, w * 0.6, 0.02), 0xbfe6f5, { y: h * 0.8, ao: 0 });
+    for (let i = 0; i < 3; i++) {
+      const z = -w * 0.2 + i * w * 0.2, c = [0x9fb3c8, 0xc8d4e0, 0x8fa3b8][i];
+      B.gloss.add(G.sphere(0.08, 10, 6), c, { x: -0.03 * i, y: h * 0.86, z, sx: 2.6, sy: 0.6, ao: 0 });
+      B.gloss.add(G.cone(0.06, 0.1, 4), c, { x: 0.24 - 0.03 * i, y: h * 0.86, z, rz: Math.PI / 2, sz: 0.3, ao: 0 });
+      m.add(G.sphere(0.012, 6, 4), 0x222233, { x: -0.18 - 0.03 * i, y: h * 0.88, z: z + 0.035, ao: 0 });
+    }
+    for (let i = 0; i < 8; i++) B.gloss.add(G.box(0.05, 0.04, 0.05, 0.01), 0xe6f6ff, { x: -w * 0.4 + (i % 4) * w * 0.26, y: h * 0.84, z: (i < 4 ? -1 : 1) * w * 0.27, ry: i, ao: 0 });
+    m.add(G.box(w * 0.4, 0.1, 0.01, 0.004), 0x3fa7e8, { y: h * 0.45, z: w * 0.35 + 0.005, ao: 0 });
+  },
+  bricks: (B, p) => {
+    const m = B.matte, w = p.w;
+    m.add(G.box(w, 0.08, w * 0.9, 0.01), WOOD, { y: 0.04, ao: 0.2 });
+    for (let l = 0; l < 4; l++) for (let i = 0; i < 2; i++) for (let k = 0; k < 2; k++) {
+      const rot = l % 2 ? Math.PI / 2 : 0, c = [0xc8553d, 0xb5473a, 0xd06446][(l + i + k) % 3];
+      m.push({ ry: rot, y: 0.08 + l * 0.08 });
+      m.add(G.box(w * 0.48, 0.075, w * 0.22, 0.01), c, { x: (i - 0.5) * w * 0.49, y: 0.0375, z: (k - 0.5) * w * 0.44, ao: 0.1 });
+      m.pop();
+    }
+    m.add(G.box(w + 0.01, 0.3, 0.02, 0.005), 0xf3e2b8, { y: 0.24, ao: 0 });
+  },
+  cone: (B, p) => {
+    const m = B.matte, h = p.h;
+    m.add(G.box(0.48, 0.05, 0.48, 0.02), 0x2e2f3a, { y: 0.025, ao: 0.2 });
+    m.add(G.cone(0.19, h - 0.05, 16), 0xff6a2a, { y: 0.05 + (h - 0.05) / 2, ao: 0.15 });
+    for (const y of [0.3, 0.5]) m.add(G.cyl(0.19 * (1 - (y - 0.05) / (h - 0.05)) + 0.006, 0.19 * (1 - (y - 0.11) / (h - 0.05)) + 0.006, 0.09, 16), 0xfbf7f0, { y, ao: 0 });
+  },
+  surfboard: (B, p) => {
+    const h = p.h, c = 0x3fc6e0;
+    B.matte.add(G.box(0.36, 0.06, 0.26, 0.02), WOOD_D, { y: 0.03, ao: 0.2 });
+    B.gloss.add(G.sphere(1, 18, 12), c, { y: h / 2 + 0.02, sx: 0.24, sy: h / 2 - 0.01, sz: 0.045, ao: 0.15,
+      paint: (x, y) => (Math.abs(x) < 0.12 ? 0xfbf7f0 : y > 0.55 ? 0xff7a3c : c) });
+    B.matte.add(G.cone(0.04, 0.09, 3), 0x2e2f3a, { y: 0.32, z: -0.06, rx: Math.PI, sz: 0.3, ao: 0 });
+  },
+  sandcastle: (B, p) => {
+    const m = B.matte, h = p.h, sand = 0xf0d49a, wet = 0xdcb878;
+    m.add(G.cyl(0.3, 0.31, 0.08, 18), 0xe8483f, { y: 0.04, ao: 0.15 });
+    m.add(G.cyl(0.26, 0.28, 0.2, 14), sand, { y: 0.18, ao: 0.2, top: tint(sand, 0.08) });
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; m.add(G.cyl(0.07, 0.09, 0.2, 10), wet, { x: Math.cos(a) * 0.2, y: 0.38, z: Math.sin(a) * 0.2, ao: 0.1 }); }
+    m.add(G.cyl(0.1, 0.13, 0.26, 12), sand, { y: 0.41, ao: 0.15 });
+    m.add(G.cone(0.1, 0.06, 10), wet, { y: 0.57, ao: 0 });
+    m.add(G.cyl(0.006, 0.006, 0.1, 4), 0xfbf7f0, { x: 0.14, y: h - 0.08, ao: 0 });
+    m.add(G.box(0.06, 0.04, 0.005, 0.002), 0xe8483f, { x: 0.17, y: h - 0.05, ao: 0 });
+    for (let i = 0; i < 3; i++) m.add(G.sphere(0.02, 6, 4), [0xfbf7f0, 0xff7eb6, 0xffd166][i], { x: -0.12 + i * 0.1, y: 0.29, z: 0.25, ao: 0 });
+  },
   gold: (B, p) => {
     const g = B.metal, w = p.w, h = p.h;
     g.add(G.box(w, h, w, 0.05, 2), 0xf2c14e, { y: h / 2, ao: 0.2, top: 0xffe08a });

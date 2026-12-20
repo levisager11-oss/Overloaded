@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { ACH } from "../src/game/i18n.js";
-import { ROUTES } from "../src/data/routes.js";
+import { FIRST_SIX } from "../src/data/routes.js";
 
 const toki = JSON.parse(readFileSync(new URL("../toki.json", import.meta.url), "utf8"));
 const ID = /^[A-Za-z0-9_.-]{1,32}$/;
@@ -21,9 +21,9 @@ describe("toki.json", () => {
       expect(a.icon).toBeTruthy();
     }
   });
-  it("has a list for every route, the endless shift and the daily route", () => {
+  it("keeps the lists that are live (the first six routes, endless, daily) and adds all routes together", () => {
     const ids = toki.boards.map((b) => b.id);
-    expect(ids).toEqual(["", ...ROUTES.map((r) => r.id), "endless", "daily"]);
+    expect(ids).toEqual(["", ...FIRST_SIX, "endless", "daily", "city"]);
     expect(ids.length - 1).toBeLessThanOrEqual(10);
     for (const b of toki.boards) {
       if (b.id) expect(b.id).toMatch(ID);

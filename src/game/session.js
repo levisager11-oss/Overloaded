@@ -7,7 +7,7 @@ import { VMAX } from "../sim/bike.js";
 import { SURF_PROPS } from "../sim/track.js";
 import { createRider } from "../render/rider.js";
 import { createStackView, createParticles, createItems } from "../render/rideView.js";
-import { BIKES, cleanLook } from "../data/bikes.js";
+import { rideStats, cleanLook } from "../data/bikes.js";
 import { PARCELS } from "../data/parcels.js";
 import { clamp, damp, lerp, smooth, wrapAngle } from "../util.js";
 import { audio } from "./audio.js";
@@ -17,16 +17,18 @@ const _v = new THREE.Vector3(), _top = new THREE.Vector3();
 const DUST = [0xcfc7ba, 0xd8c9ae, 0xe6d6b0, 0xd9b98a, 0xbfd8ea, 0xf0dca4, 0xe0b9a0];
 
 /**
- * o: { eng, mats, world, track, mode, kind, seed, time, silly, look, twist, startD, onEvent(e) }
- * kind: "route" | "endless" | "daily" | "race" (mode is what the simulation knows).
+ * o: { eng, mats, world, track, mode, kind, seed, time, silly, look, parts, twist, startD, onEvent(e),
+ *      gentle (the first ride), home (the district's own parcels) }
+ * kind: "route" | "endless" | "daily" | "race" | "first" (mode is what the simulation knows).
  */
 export function createSession(o) {
   const { eng, mats, track } = o;
   const look = cleanLook(o.look);
-  const stats = { ...BIKES[look.bike] };
-  const run = createRun({ track, mode: o.mode, seed: o.seed, silly: o.silly, bike: stats, time: o.time, startD: o.startD ?? 0, startS: o.startS });
+  const stats = rideStats(look.bike, o.parts);
+  if (o.gentle) stats.hold *= 1.45;   // the first ride: a tower that forgives a lot
+  const run = createRun({ track, mode: o.mode, seed: o.seed, silly: o.silly, bike: stats, time: o.time, startD: o.startD ?? 0, startS: o.startS, gentle: o.gentle, home: o.home });
   const shadows = eng.quality.shadows;
-  const rider = createRider(look, mats, { shadows });
+  const rider = createRider(look, mats, { shadows, parts: o.parts });
   eng.scene.add(rider.root);
   const stackView = createStackView(rider.stackRoot, mats, shadows);
   const particles = createParticles(eng.scene);
@@ -54,11 +56,12 @@ export function createSession(o) {
       case "strap": audio.strap(); particles.burst(b.x, b.y + 1.4, b.z, 16, [0xff8a3c, 0xffffff]); say({ t: "strap" }); break;
       case "wall": case "curb": audio.thud(clamp(e.power / 5, 0.4, 1.2)); cam.shake = Math.max(cam.shake, 0.25); particles.dust(b.x, b.y, b.z, 5, DUST[b.surf] ?? DUST[0], 1.2); stackView.jolt(clamp(e.power / 6, 0.3, 1)); break;
       case "land": audio.land(); cam.shake = Math.max(cam.shake, 0.2); particles.dust(b.x, b.y, b.z, 7, DUST[b.surf] ?? DUST[0], 1.4); stackView.jolt(1); break;
-      case "bump": audio.bump(e.kind); cam.shake = Math.max(cam.shake, 0.12 * e.power); stackView.jolt(clamp(0.4 * e.power, 0.25, 0.9)); break;
+      case "bump": audio.bump(e.kind); cam.shake = Math.max(cam.shake, 0.12 * e.power); stackView.jolt(clamp(0.4 * e.power, 0.25, 0.9)); if (e.kind === "ramp") say({ t: "jump" }); break;
       case "duck": audio.duck(); break;
       case "ducked": audio.ducked(); say({ t: "ducked" }); break;
       case "gatehit": if (!e.head) { cam.shake = Math.max(cam.shake, 0.35); say({ t: "lost", n: e.n, why: "gate" }); } break;
       case "meow": audio.meow(); break;
+      case "splash": audio.splash(e.power); particles.burst(e.x, e.y + 0.3, e.z, 18, [0xcfe3f7, 0xffffff, 0x9fbad8], 0.9); stackView.jolt(0.5); say({ t: "splash" }); break;
       case "tick": audio.tick(e.n); say({ t: "tick", n: e.n }); break;
       case "crash": audio.crash(); cam.shake = 1; fallSide = Math.random() < 0.5 ? -1 : 1; particles.dust(b.x, b.y, b.z, 14, DUST[b.surf] ?? DUST[0], 2); particles.burst(b.x, b.y + 1, b.z, 12, [0xffffff, 0xffd43b], 1.2); say({ t: "crash" }); navigator.vibrate?.(120); break;
       case "shed": {

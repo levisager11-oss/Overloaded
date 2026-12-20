@@ -12,6 +12,9 @@ const PAL = {
   harbour: { walls: [0xd9614c, 0x4d8fd1, 0xf2f2ea, 0xf2b84b, 0x3a9d8f, 0xb85c4a], roofs: [0x5a6478, 0x39405a, 0x8c4a3a, 0x7b8798], trim: 0xffffff, wood: 0x7a5236 },
   hills:   { walls: [0xfbf5e6, 0xf5ead0, 0xf7e2c4], roofs: [0x8c4a3a, 0x6b3a2e, 0x7a5236], trim: 0xfffaf0, wood: 0x7a4a2c },
   night:   { walls: [0x4a4f8c, 0x5a4a8c, 0x3d5a8c, 0x6a4a7c, 0x3a4470, 0x7a4a6a], roofs: [0x2a2f5a, 0x3a2f5a, 0x26304a], trim: 0x9aa3d8, wood: 0x3a3050 },
+  docks:   { walls: [0x8a95a6, 0x6f8fa8, 0xb85c4a, 0x5f7f78, 0x9a8a7a], roofs: [0x4a5466, 0x39405a, 0x5a6478], trim: 0xe6eaf0, wood: 0x6b5a48 },
+  site:    { walls: [0xc4c2bd, 0xb4b6bb, 0xc8705a, 0xd6cfc2], roofs: [0x8f96a3, 0x7b8798], trim: 0xf4f1ea, wood: 0x9a7a52 },
+  beach:   { walls: [0xff8f6b, 0x7fd3f0, 0xffd166, 0xb6e36a, 0xf7a8c4, 0xfffaf0], roofs: [0xfffaf0, 0xe8483f, 0x3fa7e8], trim: 0xffffff, wood: 0xb9864f },
 };
 const AWNINGS = [[0xe8483f, 0xfffaf0], [0x3fa7e8, 0xfffaf0], [0x3ecf8e, 0xfffaf0], [0xffb02e, 0xfffaf0], [0xff7eb6, 0xfffaf0]];
 const NEON = [0xff4fa3, 0x4ff0ff, 0xffe14f, 0x7dff6b, 0xb07bff, 0xff7a3c];
@@ -95,6 +98,9 @@ export function house(B, o) {
   const z0 = d / 2; // the front
   if (o.theme === "night") return tower(B, o, pal, wall);
   if (o.theme === "harbour" && r.chance(0.45)) return warehouse(B, o, pal, wall);
+  if (o.theme === "docks") return warehouse(B, o, pal, wall);
+  if (o.theme === "site") return shell(B, o, pal, wall);
+  if (o.theme === "beach") return hut(B, o, pal, wall);
   if (o.theme === "hills") return chalet(B, o, pal, wall, roofC);
   // body and plinth
   B.matte.add(bx(w, h, d, 0.16, 1), wall, { y: h / 2, ao: 0.16, top: tint(wall, 0.05) });
@@ -215,6 +221,37 @@ function warehouse(B, o, pal, wall) {
   B.matte.add(G.cyl(0.9, 0.9, 0.08, 18), 0xfffaf0, { y: h - 1.0, z: z0 + 0.03, rx: Math.PI / 2, ao: 0 });
   B.matte.add(G.torus(0.55, 0.13, 6, 16), r.pick([0xe8483f, 0x3fa7e8]), { y: h - 1.0, z: z0 + 0.09, ao: 0 });
   return h + 1.3;
+}
+
+/** A house still being built: bare concrete floors on columns, scaffolding on the front, a net. */
+function shell(B, o, pal, wall) {
+  const r = o.r, w = o.w, d = o.d, floors = o.floors, fh = 2.9, z0 = d / 2, done = r.int(1, floors);
+  for (let f = 0; f <= floors; f++) B.matte.add(bx(w, 0.3, d, 0.04), f === 0 ? tint(wall, -0.1) : wall, { y: f * fh + 0.15, ao: 0.2 });
+  for (let f = 0; f < floors; f++) {
+    for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) B.matte.add(bx(0.4, fh - 0.3, 0.4, 0.04), tint(wall, -0.06), { x: sx * (w / 2 - 0.3), y: f * fh + fh / 2 + 0.15, z: sz * (d / 2 - 0.3), ao: 0.15 });
+    if (f < done) { B.matte.add(bx(w - 0.2, fh - 0.3, 0.2, 0.03), tint(wall, 0.06), { y: f * fh + fh / 2 + 0.15, z: -d / 2 + 0.2, ao: 0.2 }); for (const x of [-w * 0.25, w * 0.25]) B.gloss.add(G.hard(1.2, 1.2, 0.05), B.night ? 0x1c2452 : 0x5b86b8, { x, y: f * fh + 1.6, z: -d / 2 + 0.33, ao: 0 }); }
+  }
+  // scaffolding on the street side
+  const sz = z0 + 0.7, top = floors * fh + 1.2;
+  for (const x of [-w / 2, 0, w / 2]) B.metal.add(G.cyl(0.05, 0.05, top, 6), 0xaab2c2, { x, y: top / 2, z: sz, ao: 0 });
+  for (let f = 1; f <= floors; f++) { B.matte.add(bx(w + 0.3, 0.08, 0.8, 0.02), pal.wood, { y: f * fh, z: sz - 0.2, ao: 0.1 }); B.metal.add(G.cyl(0.04, 0.04, w + 0.3, 5), 0xaab2c2, { y: f * fh + 1.0, z: sz + 0.15, rz: Math.PI / 2, ao: 0 }); }
+  if (r.chance(0.6)) B.matte.add(bx(w * 0.5, top - 1.4, 0.04, 0.01), 0x3fa85a, { x: (r.chance(0.5) ? -1 : 1) * w * 0.25, y: (top - 1.4) / 2 + 1.2, z: sz + 0.3, ao: 0 });
+  B.matte.add(bx(1.4, 0.7, 0.06, 0.03), 0xffd43b, { y: 1.6, z: sz + 0.32, ao: 0 });
+  return top;
+}
+
+/** A beach hut: small, bright, with a striped door and a little porch. */
+function hut(B, o, pal, wall) {
+  const r = o.r, w = Math.min(o.w, 4.2 + r() * 1.6), d = Math.min(o.d, 4.5), h = 2.8, z0 = d / 2, roofC = r.pick(pal.roofs);
+  B.matte.add(bx(w + 0.6, 0.3, d + 1.6, 0.04), 0xc9955c, { y: 0.15, z: 0.5, ao: 0.2 });
+  B.matte.add(bx(w, h, d, 0.08), wall, { y: h / 2 + 0.3, ao: 0.18 });
+  for (let i = 0; i < Math.floor(w / 0.35); i++) B.matte.add(G.hard(0.04, h - 0.2, 0.03), tint(wall, -0.1), { x: -w / 2 + 0.2 + i * 0.35, y: h / 2 + 0.3, z: z0 + 0.01, ao: 0 });
+  const dc = r.pick([0xe8483f, 0x3fa7e8, 0xfffaf0, 0x3ecf8e]);
+  for (let i = 0; i < 5; i++) B.matte.add(bx(0.24, 1.9, 0.08, 0.02), i % 2 ? dc : 0xfffaf0, { x: -0.48 + i * 0.24, y: 1.3, z: z0 + 0.05, ao: 0 });
+  B.matte.add(G.roof(w + 0.5, 1.2, d + 0.6), roofC, { y: h + 0.3, ao: 0.1, top: tint(roofC, 0.1) });
+  for (const sx of [-1, 1]) B.matte.add(bx(0.12, 2.6, 0.12, 0.03), 0xfffaf0, { x: sx * (w / 2 + 0.1), y: 1.6, z: z0 + 1.0, ao: 0.1 });
+  if (r.chance(0.5)) { B.matte.add(bx(0.5, 0.05, 1.2, 0.01), r.pick([0xff7eb6, 0xffd166, 0x8e6cf0]), { x: w / 2 - 0.6, y: 0.32, z: z0 + 0.9, ao: 0 }); B.gloss.add(G.sphere(0.25, 12, 8), 0xff7a3c, { x: -w / 2 + 0.6, y: 0.55, z: z0 + 0.9, ao: 0.2 }); }
+  return h + 1.5;
 }
 
 function tower(B, o, pal, wall) {

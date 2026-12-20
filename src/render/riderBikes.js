@@ -1,8 +1,10 @@
-// The six bikes: frames, wheels with tread and spokes, chains, bars, saddles, lamps and all the
+// The bikes: frames, wheels with tread and spokes, chains, bars, saddles, lamps and all the
 // little bits that make each one its own. Built in bike space (x: left, y: up, z: forwards).
+// Some bikes are built on another one's frame (BIKES[id].base) with their own tyres and extras.
 import * as THREE from "three";
 import { Builder, G, tint, mix } from "./builder.js";
 import { tyreGeo, rimGeo, gearGeo, bandGeo, tubeGeo, slabGeo, latheGeo, halfDisc } from "./riderKit.js";
+import { BIKES } from "../data/bikes.js";
 
 export const TYRE = 0x2e2f3a, WALL = 0xd4b183, RIM = 0xdfe4ec, SPOKE = 0xc4ccd8, METAL = 0xcfd6e0, DARKM = 0x545b70, DARK = 0x3a3f52,
   GRIP = 0x2e2f3a, LEATHER = 0x8a5634, CHAIN_D = 0x4b5162, CHAIN_L = 0xa9b1bf, WOOD = 0xd9a467, LENS = 0xfff2c4, REDL = 0xff3b30, AMBER = 0xffa21a;
@@ -60,6 +62,7 @@ function wheel(b, r, o = {}) {
     const ar = a + cross;
     spoke(b, side * hw, Math.cos(a) * fr, Math.sin(a) * fr, side * 0.004, Math.cos(ar) * (Ri + 0.003), Math.sin(ar) * (Ri + 0.003), sr, o.spoke ?? SPOKE);
   }
+  if (o.motor) { b.add(G.cyl(0.085, 0.085, 0.07, 18), DARK, { rz: PI / 2, ao: 0 }); b.add(G.cyl(0.05, 0.05, 0.075, 12), METAL, { rz: PI / 2, ao: 0 }); }
   // valve, a spoke reflector
   b.add(G.cyl(0.0055, 0.0055, 0.032, 6), METAL, { y: Ri - 0.012, ao: 0 });
   b.add(G.cyl(0.0075, 0.0075, 0.012, 6), DARK, { y: Ri - 0.032, ao: 0 });
@@ -163,7 +166,8 @@ const frontMatrix = (S) => new THREE.Matrix4().compose(V(0, S.head[0], S.head[1]
  * Builds a bike. Returns its meshes and where the courier's hands and feet go.
  * mk(builder, material) makes a mesh.
  */
-export function buildBike(bike, paint, jersey, mats, mk) {
+export function buildBike(id, paint, jersey, mats, mk, parts = {}) {
+  const bike = BIKES[id]?.base ?? (SHAPES[id] ? id : "city");
   const S = SHAPES[bike];
   const f = new Builder(), m = new Builder(), x = new Builder(), gl = new Builder(); // frame: gloss, matte, metal, glow
   const fg = new Builder(), fm = new Builder(), fl = new Builder();                   // front: gloss, matte, glow
@@ -503,6 +507,23 @@ export function buildBike(bike, paint, jersey, mats, mk) {
   }
 
   // ---------------------------------------------------------------- chain, chainring, cranks
+  // ---------------------------------------------------------------- bikes on another one's frame, and parts
+  if (id === "cruiser") { // fat white-wall balloon tyres and a cool box on the rack
+    for (const w of [wheelF, wheelR]) Object.assign(w, { tube: 0.07, tread: "block", knobs: 18, wall: 0xfbf7f0 });
+    m.add(G.box(0.2, 0.15, 0.26, 0.03, 2), 0x3fc6e0, { y: S.rr + 0.53, z: S.rear - 0.03, ao: 0.2 });
+    m.add(G.box(0.21, 0.04, 0.27, 0.015), 0xfbf7f0, { y: S.rr + 0.62, z: S.rear - 0.03, ao: 0 });
+  } else if (id === "mtb") { // knobbly tyres and a sprung fork
+    for (const w of [wheelF, wheelR]) Object.assign(w, { tube: 0.062, tread: "knob", knobs: 18, rim: DARKM, pegs: false });
+    for (const sx of [-1, 1]) { const a = along(htBot, frontAx, 0.25), c = along(htBot, frontAx, 0.62); fm.rod([sx * 0.058, a[1], a[2]], [sx * 0.058, c[1], c[2]], 0.022, DARK); fm.add(G.cyl(0.026, 0.026, 0.04, 10), 0xffb02e, { x: sx * 0.058, y: c[1], z: c[2], rx: -S.rake, ao: 0 }); }
+  } else if (id === "ebike") { // a battery on the down tube and a motor in the back wheel
+    const a = along(bb, htBot, 0.18), c = along(bb, htBot, 0.7), ang = Math.atan2(c[2] - a[2], c[1] - a[1]);
+    m.add(G.box(0.075, Math.hypot(c[1] - a[1], c[2] - a[2]), 0.07, 0.025, 2), DARK, { y: (a[1] + c[1]) / 2 + 0.045, z: (a[2] + c[2]) / 2 - 0.02, rx: ang, ao: 0.15 });
+    gl.add(G.box(0.012, 0.05, 0.012, 0.004), 0x3ecf8e, { x: 0.04, y: (a[1] + c[1]) / 2 + 0.06, z: (a[2] + c[2]) / 2 - 0.02, rx: ang, ao: 0 });
+    wheelR.motor = true;
+  }
+  if (parts.tyres === "chunky") for (const w of [wheelF, wheelR]) Object.assign(w, { tube: Math.max(w.tube ?? 0.04, 0.064), tread: "knob", knobs: 18 });
+  else if (parts.tyres === "grippy") for (const w of [wheelF, wheelR]) Object.assign(w, { tread: "knob", knobs: Math.max(w.knobs ?? 22, 28), wall: 0x3fa7e8 });
+
   if (bike !== "penny") {
     chain(x, CX, [bb[1], bb[2]], 0.092, [S.rr, S.rear], 0.042);
     const mkCrank = (c, withRing) => {

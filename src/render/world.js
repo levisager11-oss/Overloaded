@@ -6,17 +6,18 @@ import { roadMaterials } from "./textures.js";
 import { createWater, toyPatch } from "./engine.js";
 import { house } from "./houses.js";
 import * as P from "./props.js";
-import { THEMES } from "../data/routes.js";
+import { THEMES, SEA_THEMES } from "../data/routes.js";
 import { SURF } from "../sim/track.js";
 import { rng, clamp } from "../util.js";
 
 export const CHUNK = 40;
 const CURB = 0.14, FLAT = 21, VERGE = 5.5, TC = 4, LAND_R = 100, NEAR_R = 28;
 const smooth01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-const WALK_COL = [0xe6d9c3, 0xf0d9b8, 0x7cc85a, 0xc9ced8, 0xd8d2c4, 0x3a3f6a];
-const GROUND_COL = [0xd9ccb4, 0xe8cfa6, 0x66bb4e, 0xbfc5d0, 0x7fbf52, 0x2c3458];
-const FAR_COL = [0x7cc85a, 0x86cc5e, 0x66bb4e, 0x8fd0a0, 0x7fbf52, 0x2a4450];
-const LAMP_STYLE = ["classic", "classic", "classic", "modern", "classic", "modern"];
+const WALK_COL = [0xe6d9c3, 0xf0d9b8, 0x7cc85a, 0xc9ced8, 0xd8d2c4, 0x3a3f6a, 0xa9b0bb, 0xd9cfb8, 0xf6ead0];
+const GROUND_COL = [0xd9ccb4, 0xe8cfa6, 0x66bb4e, 0xbfc5d0, 0x7fbf52, 0x2c3458, 0x8f99a5, 0xc9b48a, 0xf0dca4];
+const FAR_COL = [0x7cc85a, 0x86cc5e, 0x66bb4e, 0x8fd0a0, 0x7fbf52, 0x2a4450, 0x7d9a8e, 0xa6b26a, 0x9fcf7c];
+const LAMP_STYLE = ["classic", "classic", "classic", "modern", "classic", "modern", "modern", "modern", "classic"];
+const BEACH = 8, SAND = 0xf0dca4;
 let roadMats = null;
 
 /**
@@ -31,7 +32,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
   let minY = Infinity;
   for (let i = 0; i < track.n; i++) if (track.y[i] < minY) minY = track.y[i];
   const baseY = minY - 1.4;
-  const hasSea = track.theme.some((t) => t === 3);
+  const hasSea = track.theme.some((t) => SEA_THEMES.has(t));
   const night = (ti) => THEMES[ti] === "night";
 
   // where the road is, to keep houses off it (cells of 12 m)
@@ -210,7 +211,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       const pastEnd = (j < 2 && along < 0) || (j > track.n - 3 && along > 0);
       if (da < e + 0.5 && !pastEnd) { h = roadY(j, along) - 0.4; flag[k] |= 1; }
       hgt[k] = h;
-      if (theme === 3 && side > 0) flag[k] |= 2;
+      if (SEA_THEMES.has(theme) && side > 0) flag[k] |= 2;
       const gc = themeCols[theme][0], fc = themeCols[theme][1];
       const n = 1 + Math.sin(vx * 0.11 + vz * 0.07) * Math.sin(vz * 0.13 - vx * 0.05) * 0.05, f = smooth01((da - flatTo(j)) / 5);
       col[k * 3] = (gc.r + (fc.r - gc.r) * f) * n; col[k * 3 + 1] = (gc.g + (fc.g - gc.g) * f) * n; col[k * 3 + 2] = (gc.b + (fc.b - gc.b) * f) * n;
@@ -296,7 +297,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       const a = at(i), b = at(Math.min(i + 2, i1));
       const slab = Math.floor(i / 2) % 2 ? 0.94 : 1;
       for (const side of [-1, 1]) {
-        const sea = theme === 3 && side === 1;
+        const sea = SEA_THEMES.has(theme) && side === 1;
         const pt = (p, d, y) => [p.x + p.rx * d * side, p.y + y, p.z + p.rz * d * side];
         // a strip from o0 to o1 metres past the kerb (w0/w1: plus the pavement), each end at its own road width
         const q = (o0, y0, o1, y1, col, sh = 1, w0 = 0, w1 = 0) => {
@@ -307,6 +308,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
         q(0, 0, 0, CURB, tint(walkC, -0.25));
         q(0, CURB, 0.3, CURB, tint(walkC, -0.12), 1);
         q(0.3, CURB, 0, CURB, walkC, slab, 0, 1);
+        if (sea && theme === BEACH) { q(0, CURB, 0.6, CURB - 0.25, tint(SAND, 0.05), 1, 1, 1); q(0.6, CURB - 0.25, 13, -1.6, SAND, 1, 1, 1); continue; }
         if (sea) { q(0, CURB, 2.2, CURB, 0xb9bfc9, slab, 1, 1); q(2.2, CURB, 2.2, -2.5, 0x8f96a3, 1, 1, 1); continue; }
         // the verge; the land beyond it is one height field (ground() above)
         q(0, CURB, VERGE, CURB - 0.04, groundC, 1, 1, 1);
@@ -367,6 +369,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       if (f.t === "obst") { B.push(T(f.d)); P.obstacle(B, fr, f.kind); B.pop(); }
       else if (f.t === "gate") { B.push(T()); P.gate(B, fr, f.kind, f.clear, p.hw, f.from, f.to, p.walk); B.pop(); }
       else if (f.t === "bump") { B.push(T()); P.bump(B, f.kind, p.hw); B.pop(); }
+      else if (f.t === "puddle") { B.push(T(f.d, 0.012)); P.puddle(B, fr, f.r); B.pop(); }
       else if (f.t === "wind") {
         const dir = Math.sign(f.power);
         for (let s = f.s + 4; s < f.e; s += 26) {
@@ -406,7 +409,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
   function* scenery(B, r, i0, i1, side, theme) {
     const name = THEMES[theme];
     const dens = Q.scenery;
-    const sea = theme === 3 && side === 1;
+    const sea = SEA_THEMES.has(theme) && side === 1;
     let s = i0 * track.ds + r.range(0, 3);
     const end = i1 * track.ds;
     let lampAt = Math.ceil(s / 24) * 24 + (side > 0 ? 12 : 0);
@@ -418,16 +421,23 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       const squeeze = 1 + p.k * side * (e + 5);
       const put = (d, ry = p.h + side * Math.PI / 2, dy = CURB) => ({ x: p.x + p.rx * side * d, y: p.y + dy, z: p.z + p.rz * side * d, ry });
       const tryPut = (d, rad) => { const x = p.x + p.rx * side * d, z = p.z + p.rz * side * d; if (!roadClear(x, z, rad * 0.55) || !spotFree(x, z, rad)) return null; take(x, z, rad); return { x, y: p.y + CURB, z, ry: p.h + side * Math.PI / 2 }; };
+      if (sea && name === "beach") { // the beach: parasols, towels and people on the sand, boats further out
+        const o = r.range(1.2, 5.5), y = CURB - 0.25 + ((o - 0.6) / 12.4) * (-1.6 - CURB + 0.25);
+        if (r.chance(0.55 * dens)) { B.push({ ...put(e + o, p.h + r.range(-1, 1), y) }); r.chance(0.6) ? P.parasol(B, r) : P.person(B, r, r.chance(0.3)); B.pop(); }
+        if (r.chance(0.12 * dens)) { const d = e + r.range(18, 32); B.push({ ...put(d, p.h + r.range(-0.4, 0.4), 0), y: -1.0 }); boat(B, r); B.pop(); }
+        s += r.range(5, 9);
+        continue;
+      }
       if (sea) { // the quay: bollards, crates, boats
         if (r.chance(0.5)) { B.push(put(e + 1.2)); r.chance(0.5) ? P.bollard(B) : P.barrel(B); B.pop(); }
         if (r.chance(0.2 * dens)) { const d = e + r.range(8, 26); B.push({ ...put(d, p.h + r.range(-0.4, 0.4), 0), y: -1.0 }); boat(B, r); B.pop(); }
         s += r.range(7, 12);
         continue;
       }
-      const builds = name === "park" ? 0.04 : name === "hills" ? 0.42 : 1;
+      const builds = name === "park" ? 0.04 : name === "hills" ? 0.42 : name === "site" ? 0.55 : name === "beach" ? 0.6 : 1;
       if (r.chance(builds) && squeeze > 0.55) {
         let w = r.range(6, 10.5), d = r.range(7, 9.5);
-        const floors = name === "hills" ? r.int(1, 2) : name === "market" ? r.int(2, 3) : name === "harbour" ? r.int(1, 3) : r.int(2, 4);
+        const floors = name === "hills" || name === "docks" ? r.int(1, 2) : name === "beach" ? 1 : name === "market" ? r.int(2, 3) : name === "harbour" ? r.int(1, 3) : r.int(2, 4);
         const wFit = w * clamp(squeeze, 0.6, 1.5);
         const set = name === "hills" ? r.range(1.5, 6) : name === "night" ? 0.3 : r.range(0.2, 1.1);
         const sp = at(Math.round((s + w / 2) / track.ds));
@@ -441,19 +451,23 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
           B.pop();
           // small things in front of it
           if (name === "market" && r.chance(0.7 * dens)) { B.push({ ...put(sp.hw + 1.4 - sp.hw + p.hw, undefined), x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.75), z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.75), y: sp.y + CURB, ry: sp.h + side * Math.PI / 2 }); P.stall(B, r); B.pop(); }
-          else if (r.chance(0.25 * dens) && name !== "night") { B.push({ x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.7), y: sp.y + CURB, z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.7), ry: sp.h + side * Math.PI / 2 }); r.pick([P.planter, P.bench, P.mailbox, P.cafe, P.bin])(B, r); B.pop(); }
+          else if (name === "site" && r.chance(0.5 * dens)) { B.push({ x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.7), y: sp.y + CURB, z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.7), ry: sp.h + side * Math.PI / 2 }); r.chance(0.5) ? P.cones(B, r) : P.barrier(B, r); B.pop(); }
+          else if (name === "docks" && r.chance(0.4 * dens)) { B.push({ x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.8), y: sp.y + CURB, z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.8), ry: sp.h + side * Math.PI / 2 + r.range(-0.3, 0.3) }); r.chance(0.5) ? P.barrel(B) : P.crates(B, r); B.pop(); }
+          else if (r.chance(0.25 * dens) && name !== "night" && name !== "site" && name !== "docks") { B.push({ x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.7), y: sp.y + CURB, z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.7), ry: sp.h + side * Math.PI / 2 }); r.pick([P.planter, P.bench, P.mailbox, P.cafe, P.bin])(B, r); B.pop(); }
           s += w + (name === "hills" ? r.range(3, 9) : r.chance(0.12) ? r.range(2.5, 4.5) : 0.15);
           continue;
         }
       }
       // green things
-      const kinds = name === "hills" ? ["pine", "pine", "round"] : name === "park" ? ["round", "round", "blossom", "autumn", "poplar"] : name === "harbour" ? ["poplar", "round"] : name === "night" ? ["round"] : ["round", "poplar", "blossom"];
+      const kinds = name === "hills" ? ["pine", "pine", "round"] : name === "park" ? ["round", "round", "blossom", "autumn", "poplar"] : name === "harbour" || name === "docks" ? ["poplar", "round"] : name === "night" || name === "site" ? ["round"] : name === "beach" ? ["palm", "palm", "palm", "round"] : ["round", "poplar", "blossom"];
       const count = name === "park" || name === "hills" ? r.int(1, 3) : 1;
       for (let c = 0; c < count; c++) {
-        const t = tryPut(e + r.range(1.8, name === "park" || name === "hills" ? 17 : 6), 1.6);
+        const t = tryPut(e + r.range(1.8, name === "park" || name === "hills" ? 17 : 6), name === "docks" ? 2.2 : 1.6);
         if (!t) continue;
         B.push({ ...t, ry: r() * 6 });
         const roll = r();
+        if (name === "site" && roll < 0.45) { r.chance(0.5) ? P.sandpile(B, r) : P.pipes(B, r); B.pop(); continue; }
+        if (name === "docks" && roll < 0.4) { P.container(B, r); B.pop(); continue; }
         if (roll < 0.62) P.tree(B, r, r.pick(kinds));
         else if (roll < 0.8) P.bush(B, r);
         else if (roll < 0.9 && name !== "night") P.flowers(B, r, 7, 1.2);
@@ -468,7 +482,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     for (; lampAt < end; lampAt += 48) {
       if (lampAt < i0 * track.ds) continue;
       const p = at(Math.round(lampAt / track.ds));
-      if (theme === 3 && side === 1) continue;
+      if (SEA_THEMES.has(theme) && side === 1 && THEMES[theme] !== "beach") continue;
       B.push({ x: p.x + p.rx * side * (p.hw + 0.55), y: p.y + CURB, z: p.z + p.rz * side * (p.hw + 0.55), ry: p.h - side * Math.PI / 2 });
       P.lamp(B, r, LAMP_STYLE[theme]);
       B.pop();
