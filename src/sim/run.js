@@ -250,7 +250,7 @@ export function finish(run, why) {
     delivered = ok ? st.items.map((it) => ({ id: it.id, cond: it.cond })) : [];
     const sc = scoreParcels(delivered);
     cm = sc.cm;
-    timeBonus = ok && run.mode === "route" ? Math.round(run.clock * 4) : 0;
+    timeBonus = ok && run.mode === "route" && !run.gentle ? Math.round(run.clock * 4) : 0;
     clean = ok && run.stats.dropped === 0 && delivered.length >= 3;
     points = Math.round((sc.points + cm / 2 + timeBonus) * (clean ? 1.25 : 1));
     if (!delivered.length) points = 0;

@@ -5,6 +5,10 @@
 // the last courier leaves.
 const CODE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/;
 const ROUTES = ["oldtown", "market", "park", "harbour", "hills", "night"];
+// Routes from game 2.0 on. A game that knows them says so with &f=2 when it connects; older games
+// don't, so a room only rides one of these while everyone in it knows it, and an older game can't
+// join a room that is set to one (it is told to reload).
+const ROUTES_2 = ["docks", "site", "beach"];
 const VERSION = 1, MAX_PLAYERS = 8, RACE_MAX_MS = 6 * 60 * 1000, AFTER_FIRST_S = 30, START_WAIT_MS = 4500;
 const okOrigin = (o) => /^https:\/\/[a-z0-9-]+\.playtoki\.app$/.test(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 
@@ -51,13 +55,13 @@ export class Room {
     if (this.room) await this.ctx.storage.put("room", this.room);
     else { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
   }
-  /** Everyone who has said hello: [{ ws, id, name, look }] */
+  /** Everyone who has said hello: [{ ws, id, name, look, f }] */
   players(except) {
     const out = [];
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === except) continue;
       const a = ws.deserializeAttachment();
-      if (a && a.id) out.push({ ws, id: a.id, name: a.name, look: a.look });
+      if (a && a.id) out.push({ ws, id: a.id, name: a.name, look: a.look, f: a.f || 1 });
     }
     return out.sort((a, b) => a.id - b.id);
   }
@@ -75,6 +79,7 @@ export class Room {
   async fetch(req) {
     const url = new URL(req.url);
     const code = url.pathname.slice(-4), create = url.searchParams.get("create") === "1", v = Number(url.searchParams.get("v"));
+    const f = Math.min(99, Math.max(1, Math.floor(Number(url.searchParams.get("f")) || 1)));
     const pair = new WebSocketPair(), client = pair[0], server = pair[1];
     const refuse = (why, tell) => {
       server.accept();
@@ -98,9 +103,10 @@ export class Room {
       if (!room || open === 0) return refuse("none", true);
       if (open >= MAX_PLAYERS) return refuse("full", true);
       if (room.phase === "race") return refuse("running", true);
+      if (ROUTES_2.includes(room.route) && f < 2) return refuse("old", true);
     }
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ id: 0, at: Date.now() });
+    server.serializeAttachment({ id: 0, at: Date.now(), f });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -127,7 +133,7 @@ export class Room {
     if (m.t === "hello") {
       if (me.id) return;
       room.seq++;
-      ws.serializeAttachment({ id: room.seq, name: cleanName(m.name), look: cleanLook(m.look) });
+      ws.serializeAttachment({ id: room.seq, name: cleanName(m.name), look: cleanLook(m.look), f: me.f || 1 });
       if (!this.players().some((p) => p.id === room.host)) room.host = room.seq;
       await this.store();
       this.sendRoom();
@@ -136,7 +142,8 @@ export class Room {
     if (!me.id) return;
     if (m.t === "lobby") return this.sendRoom(null, ws);
     if (m.t === "route") {
-      if (me.id !== room.host || room.phase !== "lobby" || !ROUTES.includes(m.id)) return;
+      if (me.id !== room.host || room.phase !== "lobby") return;
+      if (!ROUTES.includes(m.id) && !(ROUTES_2.includes(m.id) && this.ctx.getWebSockets().every((w) => (w.deserializeAttachment()?.f || 1) >= 2))) return this.sendRoom(null, ws);
       room.route = m.id;
       await this.store();
       return this.sendRoom();

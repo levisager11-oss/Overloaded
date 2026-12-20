@@ -10,6 +10,11 @@ const WOOD = 0xb9864f, WOOD_D = 0x7a5236, STONE = 0xcfc6b8, STONE_D = 0xa89f94, 
 const RED = 0xe8483f, YEL = 0xffd43b, LEAF = [0x5fbf5a, 0x4fb56a, 0x7acb5c, 0x3fa85a], LEAF_AUT = [0xf2a03c, 0xe8643c, 0xf7c94d];
 
 // ------------------------------------------------------------------ nature
+/** One palm frond reaching out along +x and drooping: two flat leaves end to end. */
+function frond(m, c, k = 1) {
+  m.add(G.ico(1, 1), c, { x: 1.15 * k, y: 0.1 * k, sx: 1.25 * k, sy: 0.07, sz: 0.42 * k, rz: 0.12, ao: 0.2, top: tint(c, 0.18) });
+  m.add(G.ico(1, 1), tint(c, -0.08), { x: 2.55 * k, y: -0.42 * k, sx: 0.85 * k, sy: 0.06, sz: 0.32 * k, rz: -0.75, ao: 0.2 });
+}
 export function tree(B, r, kind = "round", scale = 1) {
   const m = B.matte, s = scale * r.range(0.85, 1.25);
   let top;
@@ -19,6 +24,19 @@ export function tree(B, r, kind = "round", scale = 1) {
     m.add(G.cyl(0.13, 0.24, 1.5, 7), WOOD_D, { y: 0.75, ao: 0.3 });
     for (let i = 0; i < 4; i++) m.add(G.cone(1.55 - i * 0.36, 1.75, 9), i % 2 ? tint(c, 0.07) : c, { y: 1.8 + i * 0.95, ry: i * 0.5, ao: 0.55, top: tint(c, 0.24) });
     top = 5.6;
+  } else if (kind === "palm") {
+    // a curved trunk in rings, a crown of drooping fronds and a few coconuts
+    const lean = r.range(0.25, 0.55), h = r.range(4.2, 5.4), c = r.pick([0x3fae5a, 0x4fbf5f, 0x35a352]);
+    for (let i = 0; i < 9; i++) { const u = i / 9, x = lean * h * u * u * 0.5; m.add(G.cyl(0.17 - u * 0.05, 0.2 - u * 0.05, h / 9 + 0.04, 7), i % 2 ? 0xa57b4c : 0x8f6840, { x, y: (u + 0.5 / 9) * h, rz: -lean * u * 0.9, ao: 0.25 }); }
+    const tx = lean * h * 0.5, ty = h;
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + r() * 0.3;
+      B.push({ x: tx, y: ty, ry: a });
+      frond(m, c, 1);
+      B.pop();
+    }
+    for (let i = 0; i < 3; i++) m.add(G.sphere(0.16, 8, 6), 0x6b4a32, { x: tx + Math.cos(i * 2.1) * 0.22, y: ty - 0.18, z: Math.sin(i * 2.1) * 0.22, ao: 0.2 });
+    top = h + 0.6;
   } else if (kind === "poplar") {
     const c = r.pick(LEAF);
     m.add(G.cyl(0.13, 0.22, 1.6, 7), WOOD_D, { y: 0.8, ao: 0.3 });
@@ -188,7 +206,61 @@ export function tram(B, r) {
   for (const s of [-1, 1]) { for (let i = -1; i <= 1; i++) g.add(bx(0.05, 0.7, 0.8, 0.02), gc, { x: s * 1.16, y: 1.95, z: i * 1.0, ao: 0 }); g.add(bx(1.7, 0.7, 0.05, 0.02), gc, { y: 1.95, z: s * 1.71, ao: 0 }); B.glow.add(G.sphere(0.12, 8, 6), 0xfff3cf, { x: 0.7, y: 0.9, z: s * 1.72, ao: 0 }); B.glow.add(G.sphere(0.12, 8, 6), 0xfff3cf, { x: -0.7, y: 0.9, z: s * 1.72, ao: 0 }); }
   m.add(G.cyl(0.03, 0.03, 0.9, 4), IRON, { y: 3.3, rz: 0.4, ao: 0 });
 }
-const OBST = { bollard, crates, barrel, cart, fountain, bandstand, stage, container, buoy, tram, planter, bench, rock: (B, r) => { rock(B, r, 1.25); B.push({ x: 0.75, z: 0.4 }); rock(B, r, 0.6); B.pop(); } };
+/** A puddle on the road, flat and shiny, with a darker wet rim. r: half its length. */
+export function puddle(B, r, rad) {
+  B.matte.add(G.cyl(1, 1, 0.012, 20), 0x2c3344, { sx: rad * 0.95 * 1.12, sz: rad * 1.12, y: 0.004, ao: 0 });
+  B.gloss.add(G.cyl(1, 1, 0.014, 20), 0x46566e, { sx: rad * 0.95, sz: rad, y: 0.008, ao: 0, top: 0x55688a });
+  B.gloss.add(G.cyl(1, 1, 0.016, 14), 0x7d93b4, { x: rad * 0.25, z: -rad * 0.2, sx: rad * 0.3, sz: rad * 0.22, y: 0.01, ao: 0 });
+}
+/** Traffic cones: three in a row, or a little group. */
+export function cones(B, r) {
+  for (const [x, z] of [[-0.5, 0], [0, 0.35], [0.5, -0.1]]) {
+    B.matte.add(bx(0.5, 0.06, 0.5, 0.02), 0x3a3f52, { x, z, y: 0.03, ao: 0.2 });
+    B.matte.add(G.cone(0.2, 0.72, 12), 0xff6a2a, { x, z, y: 0.42, ao: 0.15 });
+    for (const y of [0.3, 0.52]) B.matte.add(G.cyl(0.16 - (y - 0.3) * 0.25, 0.17 - (y - 0.3) * 0.25, 0.09, 12), WHITE, { x, z, y, ao: 0 });
+  }
+}
+/** A red and white barrier on two feet. */
+export function barrier(B, r) {
+  const m = B.matte;
+  for (const s of [-1, 1]) { m.add(bx(0.12, 1.0, 0.12, 0.03), 0x8f96a3, { x: s * 0.9, y: 0.5, ao: 0.15 }); m.add(bx(0.5, 0.08, 0.6, 0.03), 0x3a3f52, { x: s * 0.9, y: 0.04, ao: 0.2 }); }
+  for (const y of [0.85, 0.45]) { const n = 6; for (let i = 0; i < n; i++) m.add(bx(1.9 / n + 0.005, 0.24, 0.08, 0.02), i % 2 ? RED : WHITE, { x: -0.95 + (i + 0.5) * (1.9 / n), y, ao: 0 }); }
+  (B.night ? B.glow : B.gloss).add(G.sphere(0.08, 8, 6), 0xffb02e, { x: -0.9, y: 1.06, ao: 0 });
+}
+/** A cement mixer, its drum tilted up. */
+export function mixer(B, r) {
+  const m = B.matte, c = r.pick([0xffb02e, RED, 0x3fa7e8]);
+  m.add(bx(2.0, 0.25, 1.3, 0.05), 0x3a3f52, { y: 0.55, ao: 0.2 });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.add(G.cyl(0.3, 0.3, 0.16, 12), 0x2e2f3a, { x: sx * 0.7, y: 0.3, z: sz * 0.7, rx: Math.PI / 2, ao: 0 });
+  m.add(G.lathe("drum", [[0.2, 0], [0.72, 0.35], [0.8, 0.75], [0.55, 1.2], [0.28, 1.35], [0.2, 1.3]], 16), c, { y: 0.95, x: -0.2, rz: -0.55, ao: 0.25 });
+  for (let i = 0; i < 3; i++) m.add(G.torus(0.6 - i * 0.12, 0.03, 4, 14), tint(c, -0.2), { y: 1.35 + i * 0.25, x: -0.2 + 0.4 + i * 0.14, rz: -0.55, rx: Math.PI / 2, ao: 0 });
+  m.add(bx(0.5, 0.9, 0.9, 0.08), 0x7b8798, { x: 0.8, y: 1.1, ao: 0.15 });
+  m.add(G.ico(0.5, 1), 0xb9b3aa, { x: 0.3, y: 0.0, z: 1.0, sy: 0.35, ao: 0.3 });
+}
+/** A beach parasol and a towel. */
+export function parasol(B, r) {
+  const m = B.matte, cols = r.pick([[RED, WHITE], [0x3fa7e8, WHITE], [YEL, 0xff7eb6], [0x3ecf8e, WHITE]]);
+  m.add(G.cyl(0.035, 0.035, 2.3, 6), WHITE, { y: 1.15, rz: 0.1, ao: 0.1 });
+  m.add(G.cone(1.25, 0.55, 8), cols[0], { y: 2.28, x: -0.12, rz: 0.1, ao: 0.1, paint: (x, y, z) => (Math.floor((Math.atan2(z, x) / Math.PI + 1) * 4) % 2 ? cols[0] : cols[1]) });
+  m.add(bx(0.9, 0.02, 1.8, 0.01), r.pick([0xff7eb6, 0x8e6cf0, YEL, 0x3fa7e8]), { x: 0.9, y: 0.02, ao: 0 });
+}
+/** A few people standing together, chatting (they don't move out of the way). */
+export function crowd(B, r) {
+  const n = 4;
+  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + r() * 0.5; B.push({ x: Math.cos(a) * 0.62, z: Math.sin(a) * 0.62, ry: -a - Math.PI / 2 }); person(B, r, r.chance(0.25)); B.pop(); }
+  if (r.chance(0.5)) { B.gloss.add(G.sphere(0.22, 12, 8), r.pick([RED, YEL, 0x3fa7e8]), { y: 0.22, x: 0.1, ao: 0.2, paint: (x, y, z) => (Math.floor(Math.atan2(z, x) * 1.9 + 4) % 2 ? WHITE : RED) }); }
+}
+/** A heap of sand or gravel. */
+export function sandpile(B, r) {
+  const c = r.pick([0xe8cf98, 0xcfc2a8, 0xd9b98a]);
+  B.matte.add(G.cone(1.7, 1.3, 9), c, { y: 0.62, sz: 0.8, ry: r() * 3, ao: 0.4, top: tint(c, 0.12) });
+  if (r.chance(0.5)) B.matte.add(bx(0.06, 1.2, 0.2, 0.02), WOOD_D, { x: 0.5, y: 1.0, rz: -0.5, ao: 0 });
+}
+/** Concrete pipes lying on their side. */
+export function pipes(B, r) {
+  for (const [x, y, z] of [[-0.6, 0.5, 0], [0.6, 0.5, 0], [0, 1.35, 0]]) { B.matte.add(G.cyl(0.55, 0.55, 2.0, 14, true), 0xb9b3aa, { x, y, z, rx: Math.PI / 2, ao: 0.3 }); B.matte.add(G.torus(0.49, 0.06, 4, 14), 0x8f8b8a, { x, y, z: 1.0, ao: 0 }); }
+}
+const OBST = { bollard, crates, barrel, cart, fountain, bandstand, stage, container, buoy, tram, planter, bench, cones, barrier, mixer, parasol, crowd, rock: (B, r) => { rock(B, r, 1.25); B.push({ x: 0.75, z: 0.4 }); rock(B, r, 0.6); B.pop(); } };
 export function obstacle(B, r, kind) { (OBST[kind] ?? bollard)(B, r); }
 
 // ------------------------------------------------------------------ things to duck under
@@ -299,6 +371,48 @@ export function gate(B, r, kind, clear, half, from, to, walk) {
       for (const sz of [-1, 1]) { m.add(bx(W * 2 + 2.8, 0.1, 0.1, 0.03), WOOD_D, { y: clear + 1.7, z: sz * 1.1, ao: 0 }); for (let x = -W; x <= W; x += 1.2) m.add(bx(0.1, 1.0, 0.1, 0.03), WOOD_D, { x, y: clear + 1.2, z: sz * 1.1, ao: 0 }); }
       for (let x = -W + 0.6; x < W; x += 1.5) { m.add(bx(0.9, 0.3, 0.3, 0.06), WOOD_D, { x, y: clear + 1.0, z: 1.22, ao: 0 }); m.add(G.ico(0.26, 0), r.pick([RED, 0xff7eb6, YEL]), { x, y: clear + 1.26, z: 1.24, ao: 0 }); }
       hazard(B, -half - 0.3, half + 0.3, clear, 1.2); hazard(B, -half - 0.3, half + 0.3, clear, -1.2);
+      break;
+    }
+    case "hook": { // a crane arm over part of the road, a crate swinging low on its hook
+      const side = x0 < -half ? -1 : 1, W = half + walk + 1.4, tx = side * W, reach = side < 0 ? x1 : x0;
+      m.add(bx(0.8, clear + 7.2, 0.8, 0.08), YEL, { x: tx, y: (clear + 7.2) / 2, ao: 0.2 }); m.add(bx(1.8, 0.5, 2.2, 0.1), IRON, { x: tx, y: 0.25, ao: 0 });
+      m.add(bx(Math.abs(tx - reach) + 2.2, 0.7, 0.8, 0.08), YEL, { x: (tx + reach) / 2, y: clear + 7.0, ao: 0.1 });
+      for (let k = 0; k < Math.floor(Math.abs(tx - reach) / 0.8); k++) m.add(G.hard(0.06, 0.66, 0.84), tint(YEL, -0.2), { x: tx - side * (0.6 + k * 0.8), y: clear + 7.0, ao: 0 });
+      const cx = (x0 + x1) / 2, c = r.pick([0xd9614c, 0x4d8fd1, 0x3a9d8f, 0x8a6fd1]);
+      m.add(G.cyl(0.03, 0.03, 4.3, 4), IRON, { x: cx - 0.3, y: clear + 4.85, ao: 0 }); m.add(G.cyl(0.03, 0.03, 4.3, 4), IRON, { x: cx + 0.3, y: clear + 4.85, ao: 0 });
+      m.add(G.torus(0.16, 0.05, 5, 10, Math.PI * 1.4), IRON, { x: cx, y: clear + 2.75, ao: 0 });
+      m.add(bx(Math.max(1.6, x1 - x0), 2.2, 2.2, 0.08), c, { x: cx, y: clear + 1.2, ao: 0.2 });
+      for (let k = 0; k < 5; k++) m.add(G.hard(0.06, 2.0, 2.24), tint(c, -0.14), { x: cx - (x1 - x0) / 2 + 0.3 + k * ((x1 - x0 - 0.6) / 4), y: clear + 1.2, ao: 0 });
+      hazard(B, x0, x1, clear, 1.12); hazard(B, x0, x1, clear, -1.12);
+      break;
+    }
+    case "scaffold": { // scaffolding over the road: poles, boards and a green net
+      const W = half + walk + 0.4;
+      for (const sx of [-1, 1]) for (const sz of [-1.1, 1.1]) B.metal.add(G.cyl(0.06, 0.06, clear + 3.4, 6), 0xaab2c2, { x: sx * W, y: (clear + 3.4) / 2, z: sz, ao: 0.1 });
+      for (const y of [clear + 0.12, clear + 2.3]) { m.add(bx(W * 2 + 0.6, 0.12, 2.6, 0.02), WOOD, { y, ao: 0.1 }); for (const sz of [-1.1, 1.1]) B.metal.add(G.cyl(0.05, 0.05, W * 2 + 0.6, 6), 0xaab2c2, { y: y + 0.9, z: sz, rz: Math.PI / 2, ao: 0 }); }
+      for (const sx of [-1, 1]) B.metal.add(G.cyl(0.04, 0.04, clear * 1.3, 5), 0xaab2c2, { x: sx * W, y: clear / 2, z: 0, rx: 0.9, ao: 0 });
+      m.add(bx(W * 2 + 0.6, 2.0, 0.04, 0.01), 0x3fa85a, { y: clear + 1.3, z: 1.25, ao: 0 });
+      m.add(bx(1.6, 0.5, 0.06, 0.03), YEL, { y: clear + 1.4, z: 1.29, ao: 0 });
+      hazard(B, -W + 0.1, W - 0.1, clear, 1.2); hazard(B, -W + 0.1, W - 0.1, clear, -1.2);
+      break;
+    }
+    case "beam": { // a steel beam hanging from a crane over part of the road
+      const a = Math.max(x0, -half - 0.4), b2 = Math.min(x1, half + 0.4), cx = (a + b2) / 2;
+      B.metal.add(bx(b2 - a + 0.6, 0.12, 0.5, 0.02), 0xc8553d, { x: cx, y: clear + 0.06, ao: 0 });
+      B.metal.add(bx(b2 - a + 0.6, 0.12, 0.5, 0.02), 0xc8553d, { x: cx, y: clear + 0.6, ao: 0 });
+      B.metal.add(bx(b2 - a + 0.6, 0.5, 0.08, 0.02), tint(0xc8553d, -0.12), { x: cx, y: clear + 0.33, ao: 0 });
+      for (const s of [-1, 1]) m.add(G.cyl(0.025, 0.025, 4.0, 4), IRON, { x: cx + s * (b2 - a) * 0.3, y: clear + 2.66, rz: -s * 0.2, ao: 0 });
+      m.add(G.cyl(0.04, 0.04, 6, 4), IRON, { x: cx, y: clear + 7.6, ao: 0 });
+      m.add(bx(0.4, 0.3, 0.3, 0.05), YEL, { x: cx, y: clear + 4.6, ao: 0 });
+      hazard(B, a, b2, clear - 0.02, 0.32); hazard(B, a, b2, clear - 0.02, -0.32);
+      break;
+    }
+    case "palm": { // a palm tree leaning right across part of the road
+      const side = !full && x0 > -half ? 1 : -1, tx = side * (half + walk * 0.6), reach = full ? side * -(half + 0.5) : side < 0 ? x1 : x0;
+      const n = 10, c = r.pick([0x3fae5a, 0x4fbf5f]);
+      for (let i = 0; i < n; i++) { const u = i / n, u2 = (i + 1) / n, y0 = (clear + 0.9) * Math.sin(u * Math.PI / 2) * 1.0, y1 = (clear + 0.9) * Math.sin(u2 * Math.PI / 2); const xa = tx + (reach - tx) * u * u, xb = tx + (reach - tx) * u2 * u2; m.rod([xa, y0 + 0.3, 0], [xb, y1 + 0.3, 0], 0.24 - u * 0.08, i % 2 ? 0xa57b4c : 0x8f6840); }
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; B.push({ x: reach, y: clear + 1.25, ry: a }); frond(m, c, 0.9); B.pop(); }
+      hazard(B, Math.max(x0, -half - 0.3), Math.min(x1, half + 0.3), clear);
       break;
     }
     case "neon": {
@@ -471,6 +585,30 @@ export function landmark(B, r, kind) {
       m.add(G.cone(4.0, 5.4, 4), 0xb5473a, { y: 20.55, ry: Math.PI / 4, ao: 0.2, top: 0xd9715a });
       B.metal.add(G.sphere(0.42, 10, 8), GOLD, { y: 23.5, ao: 0 });
       m.add(G.cyl(0.05, 0.05, 1.8, 5), IRON, { y: 24.6, ao: 0 }); m.add(G.slab("flag", [[0, 0], [1.3, 0.3], [0, 0.7]], 0.04), RED, { y: 24.7, ao: 0 });
+      break;
+    }
+    case "towercrane": {
+      const YC = 0xffb02e;
+      m.add(bx(5, 1.2, 5, 0.1), 0x9aa0a8, { y: 0.6, ao: 0.3 });
+      for (let i = 0; i < 11; i++) { m.add(bx(1.6, 2.1, 1.6, 0.04), YC, { y: 2.2 + i * 2.1, ao: i ? 0 : 0.2 }); for (const s of [-1, 1]) B.metal.add(G.hard(1.64, 0.08, 0.08), tint(YC, -0.2), { y: 2.2 + i * 2.1 + s * 0.6, z: 0.8, rz: s * 0.8, ao: 0 }); }
+      m.add(bx(2.2, 1.6, 2.4, 0.1), 0xfffaf0, { y: 25.2, z: 0.6, ao: 0.1 }); (B.night ? B.glow : B.gloss).add(G.hard(2.0, 0.8, 0.06), 0x5b86b8, { y: 25.4, z: 1.82, ao: 0 });
+      m.add(bx(1.0, 1.0, 28, 0.06), YC, { y: 26.6, z: 8, ao: 0 });
+      for (let k = 0; k < 26; k++) B.metal.add(G.hard(0.06, 0.96, 0.06), tint(YC, -0.2), { y: 26.6, z: -4 + k, rx: 0.8, ao: 0 });
+      m.add(bx(1.8, 1.4, 2.4, 0.06), 0x8f96a3, { y: 26.5, z: -5.4, ao: 0.1 });
+      m.add(G.cone(0.6, 3.2, 4), YC, { y: 29, ry: Math.PI / 4, ao: 0 });
+      m.add(G.cyl(0.03, 0.03, 12, 4), IRON, { y: 20.6, z: 16, ao: 0 });
+      m.add(bx(2.6, 0.5, 0.5, 0.04), 0xc8553d, { y: 14.4, z: 16, ao: 0 });
+      break;
+    }
+    case "ferris": {
+      const R = 11, c = [RED, YEL, 0x3fa7e8, 0x3ecf8e, 0xff7eb6, 0x8e6cf0];
+      for (const s of [-1, 1]) { m.rod([s * 1.6, 0, -4], [s * 0.9, R + 1.2, 0], 0.3, WHITE); m.rod([s * 1.6, 0, 4], [s * 0.9, R + 1.2, 0], 0.3, WHITE); }
+      B.push({ y: R + 1.2 });
+      for (const s of [-1, 1]) { m.add(G.torus(R, 0.18, 6, 40), WHITE, { x: s * 0.8, ry: Math.PI / 2, ao: 0 }); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; m.rod([s * 0.8, 0, 0], [s * 0.8, Math.cos(a) * R, Math.sin(a) * R], 0.06, WHITE); } }
+      m.add(G.cyl(0.6, 0.6, 2.4, 12), 0x8f96a3, { rz: Math.PI / 2, ao: 0 });
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2, y = Math.cos(a) * R, z = Math.sin(a) * R; m.add(bx(1.6, 1.2, 1.4, 0.18, 2), c[i % c.length], { y: y - 1.0, z, ao: 0.15 }); m.add(G.cyl(0.04, 0.04, 0.7, 4), IRON, { y: y - 0.2, z, ao: 0 }); (B.night ? B.glow : B.gloss).add(G.sphere(0.14, 6, 4), 0xfff3cf, { x: 1.0, y, z, ao: 0 }); }
+      B.pop();
+      m.add(bx(6, 0.6, 10, 0.1), 0xfffaf0, { y: 0.3, ao: 0.2 });
       break;
     }
     case "lighthouse": {

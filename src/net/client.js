@@ -3,6 +3,8 @@
 const local = import.meta.env.DEV ? new URLSearchParams(location.search).get("relay") : null;   // development: a relay on this computer
 export const RELAY = local || "wss://overloaded-relay.levisager.workers.dev";
 export const NET_VERSION = 1;
+/** What this game knows beyond NET_VERSION (2: the routes added in 2.0). The relay lets a room ride those only when everyone knows them. */
+export const NET_FEATURES = 2;
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 export const randomCode = () => Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
 
@@ -28,7 +30,7 @@ export function createNet(h) {
   function open(code, create) {
     net.leave(); closing = false;
     let got = false;
-    try { ws = new WebSocket(`${RELAY}/room/${code}?create=${create ? 1 : 0}&v=${NET_VERSION}`); }
+    try { ws = new WebSocket(`${RELAY}/room/${code}?create=${create ? 1 : 0}&v=${NET_VERSION}&f=${NET_FEATURES}`); }
     catch { h.onRoom(null, "lost"); return; }
     const sock = ws;
     sock.onopen = () => sock.send(JSON.stringify({ t: "hello", ...h.hello() }));

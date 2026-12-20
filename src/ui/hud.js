@@ -21,7 +21,7 @@ export function createHud(app) {
     n.pips = medals ? el(".pips", null, [1, 2, 3].map((m) => star(0, ""))) : null;
     n.plate = el("div", null, el(".plate", null, n.count, el("div", null, n.cm, el("small", null, t("hud.parcels"))), n.strapBar), n.pips);
     n.time = el("span", null, "0:00"); n.hearts = kind === "endless" ? el("span.hearts", { html: ICON.heart.repeat(3) }) : null;
-    n.clock = el(`.clock${kind === "race" ? ".hide" : ""}`, null, n.hearts, n.time);
+    n.clock = el(`.clock${kind === "race" || kind === "first" ? ".hide" : ""}`, null, n.hearts, n.time);
     n.pause = el("button.btn.round.paper.tap", { html: ICON.pause, on: { click: () => app.pause(true) }, "aria-label": t("hud.paused") });
     n.level = el(".level", null, (n.bubble = el(".bubble")));
     n.sign = el(".sign.hide", null, el("div", null, (n.signText = el("b"))));
@@ -30,7 +30,8 @@ export function createHud(app) {
     n.wind = el(".wind.hide", { html: ICON.wind.repeat(3) });
     n.racers = el(".racers");
     n.hint = el(".hint.hide");
-    root.append(n.speed, el(".progress", null, n.progressBar), el(".hud-top", null, n.plate, el(".mid", null, n.clock), n.pause), n.wind, n.racers, n.sign, n.toasts, n.level, n.hint, n.countdown);
+    n.coach = el(".coach.hide");
+    root.append(n.coach, n.speed, el(".progress", null, n.progressBar), el(".hud-top", null, n.plate, el(".mid", null, n.clock), n.pause), n.wind, n.racers, n.sign, n.toasts, n.level, n.hint, n.countdown);
     // touch controls (only shown once a finger touches the screen, or on phones)
     const lefty = save.data.settings.lefty;
     touchRoot.className = lefty ? "lefty" : "";
@@ -88,6 +89,14 @@ export function createHud(app) {
       setTimeout(() => e.remove(), 1300);
     },
     count(text) { const n = nodes; if (!n) return; n.countdown.textContent = ""; if (text !== "") n.countdown.append(el("span", null, text)); },
+    /** The first ride's step card: text, which step (0-based) of n. null hides it. */
+    coach(text, step = 0, count = 5) {
+      const n = nodes; if (!n) return;
+      if (!text) { n.coach.classList.add("hide"); return; }
+      n.coach.textContent = "";
+      n.coach.append(el(".pips", null, Array.from({ length: count }, (_, i) => el(`i${i < step ? ".done" : i === step ? ".on" : ""}`))), el("b", null, text));
+      n.coach.classList.remove("hide", "pop"); void n.coach.offsetWidth; n.coach.classList.add("pop");
+    },
     hint(text, ms = 4200) { const n = nodes; if (!n) return; clearTimeout(hintTimer); n.hint.textContent = text; n.hint.classList.remove("hide"); hintTimer = setTimeout(() => nodes?.hint.classList.add("hide"), ms); },
     /** Online: who is where. list: [{ name, count, me, done }] sorted by place. */
     racers(list) { const n = nodes; if (!n) return; n.racers.textContent = ""; list.forEach((r, i) => n.racers.append(el(`div${r.me ? ".me" : ""}`, null, `${i + 1}.`, el("span", null, r.name), el("b", null, r.count)))); },

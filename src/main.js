@@ -11,14 +11,14 @@ import { createWorld } from "./render/world.js";
 import { createRider } from "./render/rider.js";
 import { createStackView } from "./render/rideView.js";
 import { createSession } from "./game/session.js";
-import { ROUTES, THEMES, routeById, routeTrack, dailyPlan, dailyTrack, endlessTrack } from "./data/routes.js";
-import { PARCELS, PARCEL_IDS, SILLY } from "./data/parcels.js";
-import { BIKE_IDS } from "./data/bikes.js";
+import { ROUTES, THEMES, routeById, routeTrack, dailyPlan, dailyTrack, endlessTrack, firstTrack, FIRST_STEPS } from "./data/routes.js";
+import { PARCELS, PARCEL_IDS, SILLY, homeParcels } from "./data/parcels.js";
+import { BIKE_IDS, PARTS } from "./data/bikes.js";
 import { worldAt } from "./sim/track.js";
 import { finish as finishRun } from "./sim/run.js";
 import { placeBike } from "./sim/bike.js";
 import { addParcel, recompute } from "./sim/stack.js";
-import { save, bookRide, sillyNow, allGold, medalOf, routeOpen } from "./game/save.js";
+import { save, bookRide, sillyNow, allGold, allGold9, medalOf, routeOpen, nextRoute, partsNow, levelOf } from "./game/save.js";
 import { toki } from "./game/toki.js";
 import { audio } from "./game/audio.js";
 import { input } from "./game/input.js";
@@ -31,6 +31,9 @@ import { createNet } from "./net/client.js";
 import { clamp, damp, hashStr } from "./util.js";
 
 const canvas = document.getElementById("c"), ui = document.getElementById("ui"), fx = document.getElementById("fx");
+// surprise parcels in rides that are the same for everyone (races, the daily route): the ones every
+// version of the game knows; a newer district adds its own parcels (see home in data/parcels.js)
+const SHARED_SILLY = SILLY.filter((id) => PARCELS[id].level <= 15);
 const params = new URLSearchParams(location.search);
 const DEV = import.meta.env.DEV;
 const TURBO = DEV ? Number(params.get("turbo") || 1) : 1;   // development: several steps per picture, for slow test machines
@@ -38,6 +41,11 @@ const TURBO = DEV ? Number(params.get("turbo") || 1) : 1;   // development: seve
 const REC = params.get("record") === "1";
 let recHook = null;
 initLang();
+/** A stats moment for Toki (each counted once per player and day; names listed in README.md). */
+const statSent = new Set();
+function stat(name) { if (statSent.has(name) || REC) return; statSent.add(name); toki.event(name); }
+/** The routes that have their own high-score list on Toki (the newer ones count towards "city"). */
+const FIRST_LISTS = new Set(["oldtown", "market", "park", "harbour", "hills", "night"]);
 
 // ------------------------------------------------------------------ picture quality
 const LEVELS = ["low", "medium", "high"];
@@ -98,7 +106,11 @@ async function buildWorld(upTo = 1, onStep) {
   }
 }
 const lookAtS = (s) => THEMES[G.track.theme[clamp(Math.floor(s / G.track.ds), 0, G.track.n - 1)]] ?? "oldtown";
-function setTheme(name) { if (name !== G.theme) { G.theme = name; eng.setLook(name); } }
+function setTheme(name) {
+  if (name === G.theme) return;
+  G.theme = name; eng.setLook(name);
+  audio.weather(name === "docks" ? 1 : 0, name === "beach" ? 1 : name === "docks" || name === "harbour" ? 0.45 : 0);
+}
 
 // ------------------------------------------------------------------ transitions
 let wipeNode = null;
@@ -141,10 +153,10 @@ app.nav = (name, props, still) => {
 // ------------------------------------------------------------------ the menu scene
 const MENU_S = 24;
 const SHOW_STACK = ["crate", "box_m", "tank", "pizza", "box_s", "cake"];
-function menuRider(look) {
+function menuRider(look, parts = partsNow()) {
   if (menu.rider) { eng.scene.remove(menu.rider.root); menu.rider.dispose(); }
   menu.look = { ...look };
-  menu.rider = createRider(look, mats, { shadows: eng.quality.shadows });
+  menu.rider = createRider(look, mats, { shadows: eng.quality.shadows, parts });
   eng.scene.add(menu.rider.root);
   menu.sv = createStackView(menu.rider.stackRoot, mats, eng.quality.shadows);
   // what the courier carries on the title: boxes first, then the oddest things already delivered
@@ -230,7 +242,7 @@ function menuFrame(dt) {
   G.world?.update(MENU_S, eng.camera.position);
   eng.follow(P.x, P.y, P.z);
 }
-app.menuLook = (look) => { if (G.scene === "menu") menuRider(look); };
+app.menuLook = (look, parts) => { if (G.scene === "menu") menuRider(look, parts); };
 app.menuFocus = (f) => { menu.focus = f; };
 app.menuRoute = (id, open) => { if (open) menuRoute(id); };
 
@@ -249,18 +261,21 @@ async function ride(ctx) {
   hideMenuRider();
   eng.camera.clearViewOffset();
 
-  let key, lazy = false, time = 150, mode = "route", seed = (Math.random() * 2 ** 31) | 0, silly = sillyNow(), plan = null, medals = null, startD = 0, startS = 4, make;
-  if (ctx.kind === "daily") {
+  let key, lazy = false, time = 150, mode = "route", seed = (Math.random() * 2 ** 31) | 0, silly = sillyNow(), plan = null, medals = null, startD = 0, startS = 4, make, home = ctx.routeId;
+  if (ctx.kind === "first") {
+    key = "first"; make = firstTrack; time = 600; silly = []; home = null;
+  } else if (ctx.kind === "daily") {
     plan = dailyPlan(); key = `daily:${plan.route}#${plan.day}`; make = () => dailyTrack(plan);
-    time = routeById(plan.route).time; seed = plan.seed; silly = SILLY;
+    time = routeById(plan.route).time; seed = plan.seed; silly = SHARED_SILLY; home = plan.route;
   } else if (ctx.kind === "endless") {
     key = `endless:${seed}`; make = () => endlessTrack(seed); lazy = true; time = 60; mode = "endless";
   } else {
     const r = routeById(ctx.routeId);
     key = `route:${r.id}`; make = () => routeTrack(r.id); time = r.time;
-    if (ctx.kind === "race") { mode = "race"; seed = ctx.seed; silly = SILLY; [startD, startS] = GRID[ctx.slot % GRID.length]; }
-    else medals = r.medals;
+    if (ctx.kind === "race") { mode = "race"; seed = ctx.seed; silly = SHARED_SILLY; [startD, startS] = GRID[ctx.slot % GRID.length]; }
+    else { medals = r.medals; stat(`district-${r.id}`); }
   }
+  if (ctx.kind === "first") stat("first-ride-start");
   setWorld(key, make, lazy);
   if (G.world.progress() < 1) {
     const page = S.loading();
@@ -271,7 +286,9 @@ async function ride(ctx) {
   }
   setTheme(lookAtS(startS));
   G.ctx = { ...ctx, plan, medals, seed };
-  G.ses = createSession({ eng, mats, world: G.world, track: G.track, mode, kind: ctx.kind, seed, time, silly, look: save.data.look, startD, startS, onEvent: onRideEvent });
+  G.ses = createSession({ eng, mats, world: G.world, track: G.track, mode, kind: ctx.kind, seed, time, silly, look: save.data.look, parts: partsNow(), startD, startS, onEvent: onRideEvent,
+    gentle: ctx.kind === "first", home: home && homeParcels(home).length ? home : null });
+  G.coach = ctx.kind === "first" ? { step: -1, sent: {} } : null;
   if (ctx.kind === "race") G.race = { others: new Map(), ends: 0, results: null, sendT: 0, bumpT: new Map(), startAt: (ctx.at ?? performance.now()) + (ctx.wait ?? 4000), waitT: 0 };
   else G.race = null;
   hud.show({ medals, kind: ctx.kind });
@@ -281,7 +298,7 @@ async function ride(ctx) {
   audio.duckMusic(false);
   input.reset();
   const hints = save.data.hints;
-  if ((hints.controls || 0) < 2) { hints.controls = (hints.controls || 0) + 1; save.write(); hud.hint(t(matchMedia("(pointer: coarse)").matches ? "hint.touch" : "hint.keys"), 6000); }
+  if (ctx.kind !== "first" && (hints.controls || 0) < 2) { hints.controls = (hints.controls || 0) + 1; save.write(); hud.hint(t(matchMedia("(pointer: coarse)").matches ? "hint.touch" : "hint.keys"), 6000); }
   frame.last = performance.now();
   await wipeOut();
   G.busy = false;
@@ -300,13 +317,15 @@ function onRideEvent(e) {
     case "pick":
       if (e.silly) hud.toast(t(`p.${e.id}`), "good");
       if (ctx.medals) { const k = ctx.medals.indexOf(e.n); if (k >= 0 && medalOf(ctx.routeId) <= k) { hud.toast(`${t(`res.medal${k + 1}`)}!`, "good big"); audio.medal(k + 1); } }
-      if (e.n === 3 && !hints.steer) { hints.steer = 1; save.write(); hud.hint(t("hint.steer")); }
+      if (e.n === 3 && !hints.steer && ctx.kind !== "first") { hints.steer = 1; save.write(); hud.hint(t("hint.steer")); }
+      if (ctx.kind === "first" && e.n === 2) stat("first-ride-steer");
       break;
     case "strap": hud.toast(t("hud.strap"), "good"); break;
+    case "splash": hud.toast(t("hud.splash"), ""); break;
     case "ducked": hud.toast(t("hud.ducked"), "good"); break;
     case "lost":
       hud.toast(e.n === 1 ? t("hud.lost1") : t("hud.lost", { n: e.n }), "bad");
-      if (e.why === "tip" && !hints.brake) { hints.brake = 1; save.write(); hud.hint(t("hint.brake")); }
+      if (e.why === "tip" && !hints.brake && ctx.kind !== "first") { hints.brake = 1; save.write(); hud.hint(t("hint.brake")); }
       break;
     case "crash": hud.toast(t("hud.crash"), "bad big"); break;
     case "bank": hud.toast(t("hud.bank", { p: e.points }), "good big"); break;
@@ -339,7 +358,8 @@ function rideFrame(dt, now) {
   if (race) raceFrame(dt, now, v);
   hud.update(v);
   setTheme(lookAtS(ses.run.bike.s));
-  if (v.gate?.duck && v.gate.dist < 34 && !save.data.hints.duck) { save.data.hints.duck = 1; save.write(); hud.hint(t("hint.duck")); }
+  if (G.coach) coachFrame(ses);
+  else if (v.gate?.duck && v.gate.dist < 34 && !save.data.hints.duck) { save.data.hints.duck = 1; save.write(); hud.hint(t("hint.duck")); }
   // the end of the ride
   if (ses.run.result && !G.done) {
     G.done = 0.001;
@@ -358,6 +378,22 @@ function rideFrame(dt, now) {
       G.frames = 0; G.frameT = 0;
       if (avg > 0.031 && i > 0) { save.data.settings.autoQ = LEVELS[i - 1]; save.write(); eng.setQuality(LEVELS[i - 1]); }
     }
+  }
+}
+
+// The first ride: a card at the top says what to do next, step by step, as the courier gets there.
+const COACH = [["steer", 0], ["lean", FIRST_STEPS.lean], ["duck", FIRST_STEPS.duck], ["brake", FIRST_STEPS.brake], ["home", FIRST_STEPS.home]];
+function coachFrame(ses) {
+  const c = G.coach, s = ses.run.bike.s, touch = matchMedia("(pointer: coarse)").matches || !document.getElementById("touch").classList.contains("hide");
+  let step = 0;
+  for (let i = 0; i < COACH.length; i++) if (s >= COACH[i][1]) step = i;
+  if (ses.run.result) { if (c.step !== 9) { c.step = 9; hud.coach(null); } return; }
+  if (step !== c.step) {
+    if (step === 3 && !c.sent.duck) { c.sent.duck = 1; stat("first-ride-duck"); }
+    if (step === 4 && !c.sent.brake) { c.sent.brake = 1; stat("first-ride-brake"); }
+    c.step = step;
+    const name = COACH[step][0], key = name === "steer" || name === "duck" || name === "brake" ? `coach.${name}.${touch ? "touch" : "keys"}` : `coach.${name}`;
+    hud.coach(t(key), step, COACH.length);
   }
 }
 
@@ -386,10 +422,14 @@ function showResults() {
     }
   }
   const b = bookRide(ctx.kind, ctx.routeId, r, extra);
-  toki.score(r.cm);                                        // the main list: the tallest stack delivered, in centimetres
-  if (ctx.kind === "route") toki.score(r.points, ctx.routeId);
-  else if (ctx.kind === "endless") toki.score(r.points, "endless");
-  else if (ctx.kind === "daily") toki.score(r.points, "daily");
+  if (ctx.kind !== "first") toki.score(r.cm);              // the main list: the tallest stack delivered, in centimetres
+  if (ctx.kind === "route") {
+    if (FIRST_LISTS.has(ctx.routeId)) toki.score(r.points, ctx.routeId);
+    toki.score(ROUTES.reduce((sum, x) => sum + (save.data.routes[x.id]?.points || 0), 0), "city");   // every route's best, added up
+    if (b.medal1 > 0 && b.medal0 === 0) stat("medal-won");
+  } else if (ctx.kind === "endless") { toki.score(r.points, "endless"); stat("endless-played"); }
+  else if (ctx.kind === "daily") { toki.score(r.points, "daily"); stat("daily-played"); }
+  else if (ctx.kind === "first" && r.count > 0) stat("first-ride-done");
   hud.hide();
   nav("results", { r, b, ctx: { ...ctx, ranks } });
   checkAch(r, ctx, extra);
@@ -400,19 +440,31 @@ function checkAch(r, ctx, extra) {
   give("first", d.totals.delivered >= 1);
   give("gold", ROUTES.some((x) => medalOf(x.id) >= 3));
   give("gold6", allGold());
+  give("gold9", allGold9());
+  for (const id of ["docks", "site", "beach"]) give(id, medalOf(id) >= 1);
+  give("tuned", Object.values(d.parts).some(Boolean));
+  give("workshop", Object.keys(PARTS).every((id) => d.owned.part.includes(id)));
+  give("level20", levelOf() >= 20);
+  give("week", d.daily.streak >= 7);
   give("daily3", d.daily.streak >= 3);
   give("collector", PARCEL_IDS.every((id) => d.seen[id]));
   give("fleet", BIKE_IDS.every((id) => d.owned.bike.includes(id)));
   if (r) {
     const one = r.mode === "endless" ? r.stats.bestBank : r.count;   // parcels handed over at once
     give("five", one >= 5); give("ten", one >= 10); give("fifteen", one >= 15);
-    give("clean", r.mode === "route" && r.why === "delivered" && r.count >= 5 && r.stats.dropped === 0);
+    give("clean", r.mode === "route" && ctx?.kind !== "first" && r.why === "delivered" && r.count >= 5 && r.stats.dropped === 0);
     give("limbo", r.stats.ducks >= 5 && one >= 6);
     give("cat", r.delivered.some((it) => it.id === "cat"));
     give("cake", r.delivered.some((it) => it.id === "cake" && it.cond >= 0.95));
     give("tall4", r.cm >= 400);
     give("shift", r.mode === "endless" && r.stats.deliveries >= 6);
     give("winner", ctx?.kind === "race" && !!extra?.win);
+    const home = r.why === "delivered" && r.count > 0 && r.mode !== "endless";
+    give("puddles", home && r.stats.puddles >= 8);
+    give("airmail", home && r.stats.cleanJumps >= 4);
+    give("lobster", r.delivered.some((it) => it.id === "lobster"));
+    give("surf", r.delivered.some((it) => it.id === "surfboard"));
+    give("overtime", r.mode === "endless" && r.time >= 300);
   }
   if (!got.length) return;
   save.write();
@@ -437,11 +489,15 @@ async function nextAch() {
 
 // ------------------------------------------------------------------ what the screens ask for
 app.ride = (ctx) => ride(ctx);
+/** The big "Ride!" on the title: the first ride for a new courier, else the next route. */
+app.quick = () => (save.data.first ? ride({ kind: "route", routeId: nextRoute() }) : ride({ kind: "first" }));
+app.nextRoute = () => nextRoute();
 app.rideAgain = () => {
   if (G.ctx?.kind === "race") return backToRoom();
   ride({ kind: G.ctx.kind, routeId: G.ctx.routeId });
 };
 app.restart = () => { if (G.ctx?.kind !== "race") ride({ kind: G.ctx.kind, routeId: G.ctx.routeId }); };
+app.statEvent = (name) => stat(name);
 app.isRace = () => G.scene === "ride" && G.ctx?.kind === "race";
 async function toMenu(screen = "title", props) {
   if (G.busy) return;
@@ -450,7 +506,7 @@ async function toMenu(screen = "title", props) {
   nav("");
   hud.hide();
   endSession();
-  G.race = null; G.paused = false; G.next = null;
+  G.race = null; G.paused = false; G.next = null; G.coach = null;
   audio.duckMusic(false);
   enterMenu();
   nav(screen, props);
@@ -486,6 +542,7 @@ const net = createNet({
   onRoom(room, err) {
     if (room) {
       toki.room(room.code);
+      if (roomSeen !== room.code) { roomSeen = room.code; stat(room.host === room.me && room.players.length <= 1 ? "room-opened" : "room-joined"); }
       if (G.scene === "menu" && !G.busy) {
         if (G.screen.name === "online") nav("online", {}, true);
         menuRoute(room.route);
@@ -519,6 +576,7 @@ const net = createNet({
   onGone(id) { G.ses?.dropRemote(id); G.race?.others.get(id)?.tag?.remove(); G.race?.others.delete(id); },
 });
 app.net = net;
+let roomSeen = "";
 const _tag = new Vector3();
 function raceFrame(dt, now, v) {
   const ses = G.ses, race = G.race, b = ses.run.bike, st = ses.run.stack;
@@ -604,6 +662,7 @@ window.addEventListener("contextmenu", (e) => { if (e.target.tagName !== "INPUT"
   await wait(60);
   loading.remove();
   window.__ready = true;
+  stat("game-start");
   if (REC) {
     const m = await import("./record.js");
     m.seedRandom();

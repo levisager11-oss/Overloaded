@@ -1,9 +1,9 @@
 // Every screen outside the ride. Each function builds its page and returns it.
 import { el, ICON, star, icon, countUp, wait } from "./dom.js";
 import { t, setLang, getLang, achName } from "../game/i18n.js";
-import { save, levelProgress, routeOpen, medalOf, owns, canGet, buy, wear, levelOf } from "../game/save.js";
+import { save, levelProgress, routeOpen, medalOf, owns, canGet, buy, wear, levelOf, fitPart, partsNow } from "../game/save.js";
 import { ROUTES, medalFor, routeById } from "../data/routes.js";
-import { SHOP, BIKES, PAINTS, JERSEYS } from "../data/bikes.js";
+import { SHOP, BIKES, PAINTS, JERSEYS, PARTS } from "../data/bikes.js";
 import { PARCELS, PARCEL_IDS } from "../data/parcels.js";
 import { audio } from "../game/audio.js";
 import { formatHeight, utcDay } from "../util.js";
@@ -27,8 +27,11 @@ const ART = {
   harbour: ['#cdeeff', '#3aa7dc', '<path fill="#fffaf0" d="M116 20h10v64h-10z"/><path fill="#e8483f" d="M116 32h10v12h-10zM116 56h10v12h-10zM112 16l9-10 9 10z"/><path fill="#39405a" d="M20 76h64l-8 14H28z"/><path fill="#fffaf0" d="M34 62h30v14H34z"/><path fill="#e8483f" d="M44 50h8v12h-8z"/><path fill="#d9614c" d="M66 68h10v8H66z"/><path fill="#1f8ecf" d="M0 90c14-5 26 5 40 0s26 5 40 0 26 5 40 0 26 5 40 0v14H0z"/>'],
   hills: ['#ffe0c2', '#93c95a', '<path fill="#b8a6c8" d="M0 78l40-46 34 40 26-30 60 46v16H0z"/><path fill="#fff" d="M40 32l-9 11 9 3 8-4z"/><path fill="#7a4a2c" d="M96 70h30v22H96z"/><path fill="#8c4a3a" d="M90 70l21-16 21 16z"/><path fill="#fbf5e6" d="M96 82h30v12H96z"/><path fill="#93c95a" d="M0 94h160v10H0z"/>'],
   night: ['#2b2f78', '#141636', '<path fill="#3a4470" d="M8 40h26v64H8zM40 24h24v80H40zM70 46h28v58H70zM104 30h22v74h-22zM132 50h22v54h-22z"/><path fill="#ffe9a8" d="M13 48h6v7h-6zM24 60h6v7h-6zM46 32h5v7h-5zM55 52h5v7h-5zM76 56h6v7h-6zM86 70h6v7h-6zM109 40h5v7h-5zM116 62h5v7h-5zM137 60h6v7h-6z"/><path fill="#ff4fa3" d="M42 70h20v6H42z"/><path fill="#4ff0ff" d="M106 80h18v6h-18z"/><circle cx="140" cy="18" r="8" fill="#f5f6ff"/>'],
+  docks: ['#c3ccd8', '#7b8aa0', '<path fill="#ffb02e" d="M104 18h8v72h-8zM60 18h86v7H60z"/><path fill="#39405a" d="M62 25h2v30h-2z"/><path fill="#d9614c" d="M54 55h18v12H54z"/><path fill="#4d8fd1" d="M10 70h30v20H10z"/><path fill="#3a9d8f" d="M42 74h26v16H42z"/><path fill="#d9614c" d="M18 54h24v16H18z"/><path fill="#8a95a6" d="M120 60h36v30h-36z"/><path fill="#5a6478" d="M118 56h40l-4-8h-32z"/><path stroke="#eef3fa" stroke-width="1.5" d="M20 6l-4 9M48 4l-4 9M80 8l-4 9M132 4l-4 9M150 20l-4 9M30 30l-4 9M90 34l-4 9"/><path fill="#5d7f9a" d="M0 92c14-4 26 4 40 0s26 4 40 0 26 4 40 0 26 4 40 0v12H0z"/>'],
+  site: ['#fff0d0', '#f2b35a', '<path fill="#ffb02e" d="M40 10h7v86h-7zM20 12h110v6H20z"/><path fill="#8f96a3" d="M14 12h14v9H14z"/><path fill="#39405a" d="M112 18h2v34h-2z"/><path fill="#c8553d" d="M100 52h26v5h-26z"/><path fill="#c9c4ba" d="M70 50h34v46H70z"/><path fill="#aab2c2" d="M70 62h34v2H70zM70 76h34v2H70zM86 50h2v46h-2z"/><path fill="#ff6a2a" d="M128 96l5-14 5 14zM144 96l5-14 5 14z"/><path fill="#e8cf98" d="M4 96c6-14 22-14 28 0z"/><path fill="#c9b48a" d="M0 94h160v10H0z"/>'],
+  beach: ['#d6f6ff', '#4cc3ef', '<circle cx="128" cy="44" r="26" fill="none" stroke="#fff" stroke-width="3"/><path stroke="#fff" stroke-width="1.5" d="M128 18v52M102 44h52M110 26l36 36M146 26l-36 36"/><path fill="#fff" d="M122 70l6-26 6 26z"/><path fill="#8f6840" d="M28 96c2-20 8-36 16-48l3 1c-7 12-12 28-13 47z"/><path fill="#3fae5a" d="M44 48c-10-6-22-4-30 2 10-2 20 0 30-2zM44 48c4-10 14-14 26-12-10 2-18 6-26 12zM44 48c10 2 18 8 22 18-6-8-14-14-22-18zM44 48c-8 4-14 12-16 22 4-10 10-16 16-22z"/><path fill="#e8483f" d="M80 76l16-8 16 8z"/><path fill="#fff" d="M95 76h2v20h-2z"/><path fill="#f0dca4" d="M0 90c40-6 100-6 160 0v14H0z"/><path fill="#1f8ecf" d="M0 99c20-3 30 3 50 0s30 3 50 0 30 3 60 0v6H0z"/>'],
 };
-const GROUND = { oldtown: "#8a8f9c", market: "#e6b07a", park: "#f0dca4", harbour: "#1f8ecf", hills: "#93c95a", night: "#141636" };
+const GROUND = { oldtown: "#8a8f9c", market: "#e6b07a", park: "#f0dca4", harbour: "#1f8ecf", hills: "#93c95a", night: "#141636", docks: "#5d7f9a", site: "#c9b48a", beach: "#1f8ecf" };
 const art = (theme) => { const [a, b, body] = ART[theme]; return el(".art", { style: `--c2:${a};--c:${b}`, html: `<svg viewBox="0 0 160 104" preserveAspectRatio="xMidYMax meet" overflow="visible"><rect x="-400" y="97" width="960" height="8" fill="${GROUND[theme]}"/>${body}</svg>` }); };
 export const routeName = (id) => t(`route.${id}`);
 
@@ -49,8 +52,9 @@ export function createScreens(app) {
           el(".row.drop", null, el("span.chip", null, t("menu.level", { n: lp.level }), el("span.xp", null, el("i", { style: `width:${lp.part * 100}%` }))), coins()),
           el(".row", null, small("wrench", t("menu.garage"), "garage", 1), small("book", t("menu.book"), "book", 2), small("gear", t("menu.settings"), "settings", 3)))),
       el(".grow", { style: "flex:1" }),
+      el("button.allroutes.drop", { style: "--i:5", on: { click: () => { audio.unlock(); audio.click(); app.nav("routes"); } } }, icon("pin"), el("b", null, t("menu.allRoutes")), el("span.sub", null, t("menu.routes.sub"))),
       el(".modes", null,
-        mode(0, ".main", "#ffffff", "bike", t("menu.routes"), t("menu.routes.sub"), () => app.nav("routes")),
+        mode(0, ".main", "#ffffff", "play", t("route.go"), d.first ? t("menu.next", { route: routeName(app.nextRoute()) }) : t("menu.first"), () => app.quick()),
         mode(1, "", "var(--mint)", "loop", t("menu.endless"), t("menu.endless.sub"), () => app.nav("endless")),
         mode(2, "", "var(--pink)", "day", t("menu.daily"), t("menu.daily.sub"), () => app.nav("daily")),
         mode(3, "", "var(--sky)", "flag", t("menu.online"), t("menu.online.sub"), () => app.nav("online"))));
@@ -59,26 +63,26 @@ export function createScreens(app) {
   // ---------------------------------------------------------------- routes
   S.routes = () => {
     let sel = Math.max(0, ROUTES.findIndex((r) => r.id === save.data.last.route));
-    if (!routeOpen(sel)) sel = 0;
+    if (!routeOpen(ROUTES[sel].id)) sel = 0;
     const go = btn(t("route.go"), () => app.ride({ kind: "route", routeId: ROUTES[sel].id }), "big red pulse", "play");
     const cards = ROUTES.map((r, i) => {
-      const open = routeOpen(i), best = save.data.routes[r.id], m = medalOf(r.id), name = routeName(r.id);
+      const open = routeOpen(r.id), best = save.data.routes[r.id], m = medalOf(r.id), name = routeName(r.id);
       return el(`button.rcard.pop${open ? "" : ".locked"}`, { style: tilt(i), on: { click: () => pick(i, true) } },
-        art(r.id), el("span.no", null, `N° ${i + 1}`), m ? el("span.stamp", { style: `color:${["", "#a8663a", "#7b8798", "#c98a0a"][m]}` }, t(`res.medal${m}`)) : null,
+        art(r.id), el("span.no", null, `N° ${i + 1}`), m ? el("span.stamp", { style: `color:${["", "#a8663a", "#7b8798", "#c98a0a"][m]}` }, t(`res.medal${m}`)) : r.added && !best ? el("span.stamp.new", null, t("route.new")) : null,
         el(".body", null, el(".h2", null, name), el(".sub", null, t(`route.${r.id}.sub`)),
           el(".stars", null, [1, 2, 3].map((k) => star(m >= k ? k : 0))),
           el(".sub", null, best ? t("route.best", { n: best.count, h: formatHeight(best.cm) }) : t("route.none")),
           el(".sub", { style: "font-size:.85em" }, t("route.medals", { a: r.medals[0], b: r.medals[1], c: r.medals[2] })), el(".bar")),
-        open ? null : el(".lock", null, el("div", { html: ICON.lock }, t("route.locked", { name: routeName(ROUTES[i - 1].id) }))));
+        open ? null : el(".lock", null, el("div", { html: ICON.lock }, t("route.locked", { name: routeName(r.after) }))));
     });
     const strip = el(".cards.scrollx", null, cards);
     function pick(i, scroll) {
       if (i !== sel) audio.tab();
       sel = i;
       cards.forEach((c, k) => c.classList.toggle("on", k === i));
-      go.toggleAttribute("disabled", !routeOpen(i));
+      go.toggleAttribute("disabled", !routeOpen(ROUTES[i].id));
       if (scroll) cards[i].scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-      app.menuRoute?.(ROUTES[i].id, routeOpen(i));
+      app.menuRoute?.(ROUTES[i].id, routeOpen(ROUTES[i].id));
     }
     let st = 0;
     strip.addEventListener("scroll", () => { clearTimeout(st); st = setTimeout(() => { const mid = strip.scrollLeft + strip.clientWidth / 2; let best = 0, bd = 1e9; cards.forEach((c, k) => { const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = k; } }); if (best !== sel) pick(best, false); }, 90); });
@@ -110,31 +114,42 @@ export function createScreens(app) {
     let tab = "bike", sel = save.data.look.bike;
     const preview = { ...save.data.look };
     const list = el(".items.scroll", { style: "flex:1;min-height:0" }), info = el(".rows", { style: "margin-top:.4em" });
-    const tabs = el(".seg", null, ["bike", "paint", "jersey", "hat", "bell"].map((k) => el("button", { "data-k": k, on: { click: () => { audio.tab(); tab = k; sel = preview[k]; draw(); } } }, t(`garage.${k}`))));
-    const nameOf = (kind, id) => (kind === "bike" || kind === "hat" || kind === "bell" ? t(`${kind}.${id}`) : "");
-    const dotIcon = { bike: "bike", hat: "hat", bell: "bell" };
+    const tabs = el(".seg", null, ["bike", "part", "paint", "jersey", "hat", "bell"].map((k) => el("button", { "data-k": k, on: { click: () => { audio.tab(); tab = k; sel = k === "part" ? Object.keys(PARTS)[0] : preview[k]; showParts(); draw(); } } }, t(`garage.${k}`))));
+    const nameOf = (kind, id) => (kind === "bike" || kind === "hat" || kind === "bell" || kind === "part" ? t(`${kind}.${id}`) : "");
+    const dotIcon = { bike: "bike", hat: "hat", bell: "bell", part: "wrench" };
+    const fitted = (id) => partsNow()[PARTS[id].slot] === id;
+    // the courier on the left shows a part while it is picked, fitted or not
+    const showParts = () => app.menuLook(preview, tab === "part" && sel ? { ...partsNow(), [PARTS[sel].slot]: sel } : partsNow());
     function draw() {
       [...tabs.children].forEach((b) => b.classList.toggle("on", b.dataset.k === tab));
       list.textContent = "";
       for (const id in SHOP[tab]) {
         const it = SHOP[tab][id], mine = owns(tab, id), color = tab === "paint" ? hex(PAINTS[id].hex) : tab === "jersey" ? hex(JERSEYS[id].hex) : "#e9eef5";
-        list.append(el(`button.item${id === sel ? ".on" : ""}${save.data.look[tab] === id ? ".worn" : ""}${mine ? "" : ".locked"}`, { "aria-label": nameOf(tab, id) || t(`col.${id}`), on: { click: () => { audio.tab(); sel = id; preview[tab] = id; app.menuLook(preview); if (tab === "bell") audio.bell(id); draw(); } } },
+        const worn = tab === "part" ? fitted(id) : save.data.look[tab] === id;
+        list.append(el(`button.item${id === sel ? ".on" : ""}${worn ? ".worn" : ""}${mine ? "" : ".locked"}`, { "aria-label": nameOf(tab, id) || t(`col.${id}`), on: { click: () => { audio.tab(); sel = id; if (tab !== "part") preview[tab] = id; showParts(); if (tab === "bell") audio.bell(id); draw(); } } },
           el(".dot", { style: `background:${color}`, html: dotIcon[tab] ? ICON[dotIcon[tab]] : "" }), nameOf(tab, id),
           mine ? null : el("span.price", null, it.need ? icon("lock") : [el("i.coin"), " ", it.price])));
       }
-      const it = SHOP[tab][sel], mine = owns(tab, sel), worn = save.data.look[tab] === sel;
+      const it = SHOP[tab][sel], mine = owns(tab, sel), worn = tab === "part" ? fitted(sel) : save.data.look[tab] === sel;
       info.textContent = "";
       if (tab === "bike") {
         const bar = (v) => el("i", null, el("b", { style: `width:${Math.round(((v - 0.7) / 0.65) * 100)}%` }));
         info.append(el(".row", null, el("div.grow", null, el(".h2", null, t(`bike.${sel}`)), el(".sub", null, t(`bike.${sel}.sub`)))),
           el(".bars", null, t("garage.speed"), bar(BIKES[sel].speed), t("garage.handling"), bar(BIKES[sel].handling), t("garage.hold"), bar(BIKES[sel].hold)));
+      } else if (tab === "part") {
+        info.append(el(".row", null, el("div.grow", null, el(".h2", null, t(`part.${sel}`), el("span.chip", { style: "font-size:.6em;margin-left:.5em;vertical-align:middle" }, t(`garage.slot.${PARTS[sel].slot}`))), el(".sub", null, t(`part.${sel}.sub`)))));
       }
-      const action = worn ? el("span.chip", null, t("garage.worn"))
-        : mine ? btn(t("garage.wear"), () => { wear(tab, sel); audio.click(); app.menuLook(save.data.look); draw(); }, "mint")
+      const action = tab === "part"
+        ? (mine ? btn(t(worn ? "garage.unfit" : "garage.fit"), () => { fitPart(sel); audio.click(); showParts(); app.checkAch(); draw(); }, worn ? "paper" : "mint")
+          : canGet(tab, sel) ? btn([t("garage.buy"), " ", el("i.coin"), " ", it.price], () => { if (buy(tab, sel)) { if (!fitted(sel)) fitPart(sel); audio.buy(); showParts(); app.checkAch(); refreshCoins(); draw(); } }, "red")
+          : el("span.sub", null, t("garage.poor", { n: it.price - save.data.coins })))
+        : worn ? el("span.chip", null, t("garage.worn"))
+        : mine ? btn(t("garage.wear"), () => { wear(tab, sel); audio.click(); showParts(); draw(); }, "mint")
         : it.need ? el("span.sub", null, t(`garage.need.${it.need}`), canGet(tab, sel) ? btn(t("garage.wear"), () => { buy(tab, sel); wear(tab, sel); audio.buy(); draw(); }, "mint small") : null)
-        : canGet(tab, sel) ? btn([t("garage.buy"), " ", el("i.coin"), " ", it.price], () => { if (buy(tab, sel)) { wear(tab, sel); audio.buy(); app.menuLook(save.data.look); app.checkAch(); refreshCoins(); draw(); } }, "red")
+        : canGet(tab, sel) ? btn([t("garage.buy"), " ", el("i.coin"), " ", it.price], () => { if (buy(tab, sel)) { wear(tab, sel); audio.buy(); showParts(); app.checkAch(); refreshCoins(); draw(); } }, "red")
         : el("span.sub", null, t("garage.poor", { n: it.price - save.data.coins }));
-      info.append(el(".row", { style: "justify-content:flex-end;min-height:2.8em" }, action));
+      if (tab === "part" && worn) info.append(el(".row", { style: "justify-content:flex-end;min-height:2.8em;gap:.6em" }, el("span.chip", null, t("garage.fitted")), action));
+      else info.append(el(".row", { style: "justify-content:flex-end;min-height:2.8em" }, action));
     }
     draw();
     app.menuFocus("garage");
@@ -150,7 +165,7 @@ export function createScreens(app) {
       const p = PARCELS[id], got = d.seen[id] || 0;
       return el(`.item.pop${got ? "" : ".unknown"}`, { style: `--i:${Math.min(i, 12) * 0.5}` }, el("img", { "data-thumb": id, alt: "", src: thumb(id) || undefined }),
         got ? t(`p.${id}`) : t("book.unknown"),
-        el("span.price", null, got ? t("book.times", { n: got }) : p.level > lvl ? t("book.level", { n: p.level }) : p.rare ? t("book.rare") : (p.silly ? t(`p.${id}.sub`) : " ")));
+        el("span.price", null, got ? t("book.times", { n: got }) : p.home ? t("book.home", { route: routeName(p.home) }) : p.level > lvl ? t("book.level", { n: p.level }) : p.rare ? t("book.rare") : (p.silly ? t(`p.${id}.sub`) : " ")));
     }));
     setTimeout(() => fillThumbs(grid), 0);
     return el(".screen.dim", null, el(".topbar", null, backBtn(app), el(".h1", { style: "color:#fff" }, t("book.title")), el(".grow"), el("span.chip", null, t("book.count", { a: seen, b: PARCEL_IDS.length }))),
@@ -191,13 +206,19 @@ export function createScreens(app) {
     const ok = r.why === "delivered" || (r.mode === "endless" && r.count > 0);
     const route = ctx.kind === "route" ? routeById(ctx.routeId) : null;
     const pile = el(".pile"), tally = el(".tally"), extras = el(".rows"), medals = el(".medals"), buttons = el(".footer", { style: "margin-top:.8em;visibility:hidden" });
-    const head = el(".head", null, el("span.bigstamp" + (ok ? ".good" : ""), null, t(r.mode === "endless" ? "res.crash" : r.why === "delivered" ? (r.count ? "res.delivered" : "res.empty") : "res.time")), el(".grow", { style: "flex:1" }), medals);
+    const first = ctx.kind === "first";
+    const head = el(".head", null, el("span.bigstamp" + (ok ? ".good" : ""), null, t(first && r.count ? "res.delivered" : r.mode === "endless" ? "res.crash" : r.why === "delivered" ? (r.count ? "res.delivered" : "res.empty") : "res.time")), el(".grow", { style: "flex:1" }), medals);
     const line = (label, val, cls = "") => { const v = el("b", null, "0"); tally.append(el("span" + cls, null, label), v); if (cls) v.className = cls.slice(1); return v; };
-    buttons.append(...[
+    // where to ride next: a route this ride opened, else the one after it when it is open
+    const idx = route ? ROUTES.indexOf(route) : -1;
+    const nextId = b.opened[0] ?? (idx >= 0 && idx < ROUTES.length - 1 && routeOpen(ROUTES[idx + 1].id) && b.medal1 > 0 ? ROUTES[idx + 1].id : null);
+    buttons.append(...(first && r.count ? [
+      btn(t("res.goto", { name: routeName("oldtown") }), () => app.ride({ kind: "route", routeId: "oldtown" }), "red pulse", "play"),
+      btn(t("res.menu"), () => app.toMenu(), "paper")] : [
       btn(t(ctx.kind === "race" ? "net.again" : "res.again"), () => app.rideAgain(), "red", "again"),
-      b.opened || (route && ROUTES.indexOf(route) < ROUTES.length - 1 && routeOpen(ROUTES.indexOf(route) + 1) && ctx.kind === "route" && b.medal1 > 0) ? btn(t("res.next"), () => app.ride({ kind: "route", routeId: ROUTES[ROUTES.indexOf(route) + 1].id }), "sky", "play") : null,
-      btn(t("res.menu"), () => app.toMenu(), "paper")].filter(Boolean));
-    const page = el(".screen.dim.results", null, el(".center", null, el(".label.pop.scroll", null, tape(), head, pile, tally, extras, buttons)));
+      nextId && ctx.kind === "route" ? btn(t("res.next"), () => app.ride({ kind: "route", routeId: nextId }), "sky", "play") : null,
+      btn(t("res.menu"), () => app.toMenu(), "paper")]).filter(Boolean));
+    const page = el(".screen.dim.results", null, el(".center", null, el(".label.pop.scroll", null, tape(), head, first && r.count ? el(".h2", { style: "margin:.2em 0 .1em" }, t("res.firstDone")) : null, pile, tally, extras, buttons)));
     (async () => {
       audio.stamp();
       await wait(450);
@@ -224,7 +245,8 @@ export function createScreens(app) {
       refreshCoins();
       if (b.level1 > b.level0) { extras.append(el(".banner", { style: "background:var(--mint-d)" }, icon("cup"), t("res.level", { n: b.level1 }))); audio.level(); await wait(350); }
       for (const id of b.unlocked) { extras.append(el(".banner", null, el("img", { src: thumb(id) || undefined, alt: "" }), el("div", null, el("small", { style: "display:block;opacity:.7" }, t("res.unlock")), t(`p.${id}`)))); await wait(250); }
-      if (b.opened) extras.append(el(".banner", { style: "background:var(--sky-d)" }, icon("pin"), t("res.opened", { name: routeName(b.opened) })));
+      for (const id of b.opened) extras.append(el(".banner", { style: "background:var(--sky-d)" }, icon("pin"), t("res.opened", { name: routeName(id) })));
+      if (b.firstTime) extras.append(el(".banner", { style: "background:var(--sun-d)" }, icon("wrench"), t("res.gift")));
       buttons.style.visibility = "";
       buttons.classList.add("pop");
     })();

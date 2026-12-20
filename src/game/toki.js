@@ -5,6 +5,8 @@ export const toki = {
   get on() { return !!T(); },
   score(points, board) { if (points > 0) safe(() => (board ? T()?.score?.(Math.round(points), board) : T()?.score?.(Math.round(points)))); },
   achievement(id) { safe(() => T()?.achievement?.(id)); },
+  /** A stats moment (Toki counts each once per player and day). */
+  event(name) { safe(() => T()?.event?.(name)); },
   room(code) { safe(() => T()?.room?.(code)); },
   onHost(fn) { safe(() => T()?.onHost?.(fn)); },
   onName(fn) { safe(() => T()?.onName?.(fn)); },

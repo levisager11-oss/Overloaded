@@ -2,7 +2,8 @@
 import { clamp } from "../util.js";
 import { save } from "./save.js";
 
-let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null, roll = null, wind = null;
+let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null, roll = null, wind = null, rain = null, surf = null;
+const weather = { rain: 0, sea: 0 };
 // The music loops: where the loop starts in the file and how long it is (seconds). Each file
 // has a little of the loop's end before it and of its start after it, so the join is seamless.
 const LOOPS = { ride: [0.3, 99.31279], menu: [0.3, 100.00107], night: [0.3, 106.6688] };
@@ -21,6 +22,8 @@ function boot() {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   // two loops that are always there and only change loudness: tyres and wind
   roll = loop(420, "bandpass", 0.9); wind = loop(900, "highpass", 0.4);
+  // and two for the weather: rain on the docks, waves at the beach
+  rain = loop(5200, "highpass", 0.3); surf = loop(380, "lowpass", 0.6);
   volumes();
   return true;
 }
@@ -84,6 +87,9 @@ export const audio = {
     else { tone(2093, 0.5, "sine", 0.2); tone(2637, 0.6, "sine", 0.12); tone(2093, 0.5, "sine", 0.16, 0.16); tone(2637, 0.6, "sine", 0.1, 0.16); }
   },
   wind() { noise(0.9, 400, 0.12, 0, "bandpass", 0.5, 1400); },
+  splash(power = 1) { noise(0.35, 1800, 0.3 * power, 0, "bandpass", 0.8, 500); noise(0.2, 4000, 0.12 * power, 0.04, "highpass"); for (let i = 0; i < 3; i++) tone(900 + Math.random() * 900, 0.05, "sine", 0.04, 0.05 + i * 0.05); },
+  /** The ride's background: rain 0..1, sea 0..1. */
+  weather(rainK = 0, seaK = 0) { weather.rain = rainK; weather.sea = seaK; },
   // ---- screens
   click() { tone([520, 780], 0.06, "triangle", 0.14); },
   back() { tone([520, 340], 0.07, "triangle", 0.12); },
@@ -104,6 +110,9 @@ export const audio = {
     roll.f.frequency.setTargetAtTime(260 + speed * 500 + rough * 500, t, 0.1);
     wind.g.gain.setTargetAtTime(on ? clamp(speed * speed * 0.045 + Math.abs(gust) * 0.12, 0, 0.2) : 0, t, 0.12);
     wind.f.frequency.setTargetAtTime(600 + speed * 900, t, 0.2);
+    rain.g.gain.setTargetAtTime(weather.rain * 0.06, t, 0.4);
+    // waves come and go every few seconds
+    surf.g.gain.setTargetAtTime(weather.sea * (0.03 + 0.045 * Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 0.37 + 1))), t, 0.3);
   },
   /** Plays /music/<name>.mp3 as an endless loop ("" = silence). Fades between tracks. */
   music(name) {

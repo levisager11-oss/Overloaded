@@ -47,6 +47,9 @@ export const LOOKS = {
   harbour: { skyTop: 0x2f8fe6, skyBot: 0xc9ecff, fog: 0xc4e6f8, fogNear: 80, fogFar: 340, sun: 0xfffaf0, sunI: 3.2, dir: [0.5, 0.75, -0.42], hemiSky: 0xcfeaff, hemiGround: 0xa9d2e6, hemiI: 1.1, env: 0.55, exposure: 1.0, ground: 0x8fd0a0, cloud: 0xffffff },
   hills:   { skyTop: 0x6f8fe0, skyBot: 0xffd9b0, fog: 0xf7d5b4, fogNear: 70, fogFar: 320, sun: 0xffc98a, sunI: 3.3, dir: [-0.72, 0.42, 0.55], hemiSky: 0xcdd8ff, hemiGround: 0xe0b890, hemiI: 0.95, env: 0.45, exposure: 1.04, ground: 0x93c95a, cloud: 0xffe6cf },
   night:   { skyTop: 0x070a24, skyBot: 0x2b2f78, fog: 0x1a1d52, fogNear: 45, fogFar: 230, sun: 0xa9bcff, sunI: 1.15, dir: [0.4, 0.8, -0.45], hemiSky: 0x5a66c8, hemiGround: 0x3a2f5e, hemiI: 0.95, env: 0.16, exposure: 1.08, ground: 0x2c4a52, cloud: 0x3b4190, night: true },
+  docks:   { skyTop: 0x62758f, skyBot: 0xb9c5d3, fog: 0xa9b6c6, fogNear: 45, fogFar: 230, sun: 0xe4ebf4, sunI: 1.7, dir: [0.3, 0.86, -0.4], hemiSky: 0xc8d3e0, hemiGround: 0x8d98a8, hemiI: 1.35, env: 0.5, exposure: 1.06, ground: 0x6f9a86, cloud: 0xc2ccd8, rain: true },
+  site:    { skyTop: 0x5d9ce0, skyBot: 0xf3e3c4, fog: 0xeedfc3, fogNear: 60, fogFar: 290, sun: 0xffe2b0, sunI: 3.2, dir: [-0.5, 0.72, -0.48], hemiSky: 0xdde8ff, hemiGround: 0xd8b98a, hemiI: 1.0, env: 0.45, exposure: 1.03, ground: 0xb9b07a, cloud: 0xfff4e0 },
+  beach:   { skyTop: 0x1f9df0, skyBot: 0xc7f2ff, fog: 0xc9f0ff, fogNear: 90, fogFar: 360, sun: 0xfffbea, sunI: 3.4, dir: [0.42, 0.8, 0.45], hemiSky: 0xd2f0ff, hemiGround: 0xf3dfaa, hemiI: 1.15, env: 0.55, exposure: 1.0, ground: 0xf0dca4, cloud: 0xffffff },
 };
 
 export const QUALITY = {
@@ -167,9 +170,34 @@ export function createEngine(canvas, qualityName = "medium") {
   }
   scene.add(clouds);
 
+  // rain: short streaks in a box that travels with the camera (only where the look says so)
+  const RAIN_N = 900, RAIN_BOX = [56, 26, 56];
+  const rainPos = new Float32Array(RAIN_N * 6), rainSeed = new Float32Array(RAIN_N * 3);
+  for (let i = 0; i < RAIN_N; i++) { rainSeed[i * 3] = Math.random(); rainSeed[i * 3 + 1] = Math.random(); rainSeed[i * 3 + 2] = Math.random(); }
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
+  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xdfe8f4, transparent: true, opacity: 0.5, fog: true, depthWrite: false }));
+  rain.frustumCulled = false; rain.visible = false; rain.renderOrder = 3;
+  scene.add(rain);
+  const moveRain = (dt) => {
+    if (!rain.visible) return;
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z, [W, H, D] = RAIN_BOX, n = eng.quality.name === "low" ? RAIN_N / 2 : RAIN_N;
+    rainGeo.setDrawRange(0, n * 2);
+    const fall = (eng.time * 15) % H;
+    for (let i = 0; i < n; i++) {
+      // each drop has a fixed place in a box that repeats every W / D metres, so the rain doesn't follow the camera
+      const sx = rainSeed[i * 3] * W, sz = rainSeed[i * 3 + 2] * D;
+      const x = cx + ((((sx - cx) % W) + W) % W) - W / 2, z = cz + ((((sz - cz) % D) + D) % D) - D / 2;
+      const y = cy + H * 0.55 - ((rainSeed[i * 3 + 1] * H + fall) % H);
+      rainPos[i * 6] = x; rainPos[i * 6 + 1] = y; rainPos[i * 6 + 2] = z;
+      rainPos[i * 6 + 3] = x + 0.05; rainPos[i * 6 + 4] = y - 0.75; rainPos[i * 6 + 5] = z + 0.03;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  };
+
   const dirV = new THREE.Vector3(0, 1, 0);
   const eng = {
-    renderer, scene, camera, sun, hemi, sky, clouds,
+    renderer, scene, camera, sun, hemi, sky, clouds, rain,
     quality: QUALITY[qualityName] ?? QUALITY.medium,
     look: LOOKS.oldtown,
     composer: null, finish: null, bloom: null,
@@ -199,6 +227,7 @@ export function createEngine(canvas, qualityName = "medium") {
     if (eng.bloom) { eng.bloom.threshold = L.night ? 1.05 : 1.7; eng.bloom.strength = L.night ? 0.22 : 0.1; eng.bloom.radius = L.night ? 0.4 : 0.45; }
     applyLook();
     cloudMat.color.setHex(L.cloud); cloudMat.emissive.setHex(L.cloud); cloudMat.emissiveIntensity = L.night ? 0.05 : 0.38;
+    rain.visible = !!L.rain;
     renderer.setClearColor(L.fog);
   };
 
@@ -267,6 +296,7 @@ export function createEngine(canvas, qualityName = "medium") {
 
   eng.render = (dt = 0.016) => {
     eng.time += dt; toy.time.value = eng.time;
+    moveRain(dt);
     if (eng.composer) {
       eng.finish.uniforms.focus.value = eng.focusY;
       eng.composer.render(dt);
