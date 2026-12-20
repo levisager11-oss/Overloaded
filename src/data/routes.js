@@ -1,21 +1,33 @@
-// The six routes through the city, the endless shift and the daily route.
+// The nine routes through the city, the first ride, the endless shift and the daily route.
 // d: metres right (+) or left (-) of the road's middle. Roads are about 10 m wide.
 import { RouteBuilder, SURF } from "../sim/track.js";
 import { rng, utcDay } from "../util.js";
 import { SILLY } from "./parcels.js";
 
-export const THEMES = ["oldtown", "market", "park", "harbour", "hills", "night"];
-const T = { oldtown: 0, market: 1, park: 2, harbour: 3, hills: 4, night: 5 };
+// A track stores its theme as a number: only ever add new themes at the end.
+export const THEMES = ["oldtown", "market", "park", "harbour", "hills", "night", "docks", "site", "beach"];
+const T = { oldtown: 0, market: 1, park: 2, harbour: 3, hills: 4, night: 5, docks: 6, site: 7, beach: 8 };
+/** Themes with the sea on the right of the road. */
+export const SEA_THEMES = new Set([T.harbour, T.docks, T.beach]);
 
-/** medals: parcels to deliver for bronze, silver, gold. time: seconds on the clock. */
+/**
+ * In the order they are shown. medals: parcels to deliver for bronze, silver, gold. time: seconds on
+ * the clock. after: the route whose bronze opens this one (the first six open one after another, as
+ * they always did; the three newer districts branch off them, so no route a player had open closes).
+ */
 export const ROUTES = [
   { id: "oldtown", theme: 0, medals: [4, 7, 10], time: 150, build: oldtown },
-  { id: "market", theme: 1, medals: [4, 7, 10], time: 150, build: market },
-  { id: "park", theme: 2, medals: [4, 7, 10], time: 160, build: park },
-  { id: "harbour", theme: 3, medals: [4, 7, 9], time: 160, build: harbour },
-  { id: "hills", theme: 4, medals: [4, 6, 9], time: 175, build: hills },
-  { id: "night", theme: 5, medals: [4, 6, 9], time: 170, build: night },
+  { id: "market", theme: 1, medals: [4, 7, 10], time: 150, build: market, after: "oldtown" },
+  { id: "park", theme: 2, medals: [4, 7, 10], time: 160, build: park, after: "market" },
+  { id: "beach", theme: 8, medals: [4, 7, 10], time: 165, build: beach, after: "park", added: 2 },
+  { id: "harbour", theme: 3, medals: [4, 7, 9], time: 160, build: harbour, after: "park" },
+  { id: "docks", theme: 6, medals: [4, 8, 11], time: 165, build: docks, after: "harbour", added: 2 },
+  { id: "hills", theme: 4, medals: [4, 6, 9], time: 175, build: hills, after: "harbour" },
+  { id: "site", theme: 7, medals: [4, 8, 11], time: 175, build: site, after: "hills", added: 2 },
+  { id: "night", theme: 5, medals: [4, 6, 9], time: 170, build: night, after: "hills" },
 ];
+/** The six routes of the first version (the "Golden city" achievement and the crown count these). */
+export const FIRST_SIX = ["oldtown", "market", "park", "harbour", "hills", "night"];
 export const routeById = (id) => ROUTES.find((r) => r.id === id) ?? ROUTES[0];
 export const routeIndex = (id) => Math.max(0, ROUTES.findIndex((r) => r.id === id));
 
@@ -199,6 +211,108 @@ function night(b) {
   b.go(96).picks(12, [0, 2.6, -2.6, 0], 14, "mix").gate(58, "neon", 3.4);
 }
 
+// ------------------------------------------------------------------ Rainy docks
+// Rain on the quay, puddles that send the bike sliding, wet planks and crane hooks overhead.
+function docks(b) {
+  b.set({ theme: T.docks, hw: 5.2, surf: SURF.wet });
+  b.go(70).pick(28, 0).pick(44, -2.6).puddle(52, 0.4, 1.5).pick(60, 2.6);
+  b.right(46, 70).pick(23, 1.2);
+  b.go(90).puddle(14, -2, 1.5).pick(26, 2.4).obst(42, -2.6, "container", 1.4).pick(42, 2.6, "mix").puddle(58, 1.6, 1.7).pick(70, -1.8).gate(82, "crane", 3.5);
+  b.left(50, 90).pick(25, -1.5);
+  b.set({ surf: SURF.slick, hw: 4.3 });
+  b.go(100).wind(8, 80, -1.8).pick(16, 0).pick(36, 2, "silly").puddle(50, -1.8, 1.3).pick(62, -2).pick(84, 0, "mix").deco(56, "ship", 1, 22);
+  b.set({ surf: SURF.wet, hw: 5.2 });
+  b.left(52, 100).pick(26, -2);
+  b.go(84).obst(18, 2.7, "barrel", 0.55).pick(18, -2.4).gate(36, "hook", 3.3, -99, 0.4).pick(36, 2.6, "mix").puddle(52, 0, 1.8).pick(64, -2.6).strap(76, 0);
+  b.right(44, 60).bump(22, "rails");
+  b.go(76).picks(14, [-2.6, 0, 2.6], 16, "mix").puddle(30, -1.5, 1.4).puddle(46, 1.6, 1.4).gate(66, "pipe", 3.2);
+  b.right(54, 100).pick(27, 2);
+  b.set({ surf: SURF.slick, hw: 4.3 });
+  b.go(90).pick(14, 0, "silly").gate(30, "crane", 3.1).pick(48, 2).puddle(60, -1.2, 1.3).pick(72, -2, "mix");
+  b.set({ surf: SURF.wet, hw: 5.2 });
+  b.left(46, 80).pick(23, -1.5, "gold");
+  b.go(100).obst(26, 0, "container", 1.4).pick(26, -3.5).pick(26, 3.5, "mix").puddle(48, 2, 1.6).gate(64, "hook", 3.2, -0.4, 99).pick(64, -2.6).bump(86, "rails");
+  b.right(48, 90).pick(24, 1.5);
+  b.go(96).picks(12, [0, -2.4, 2.4, 0], 14, "mix").puddle(36, 1.2, 1.4).deco(60, "lighthouse", 1, 24);
+}
+
+// ------------------------------------------------------------------ Building site
+// Gravel, ramps that throw the stack into the air, scaffolding to duck under and barriers.
+function site(b) {
+  b.set({ theme: T.site, hw: 5, surf: SURF.asphalt });
+  b.go(64).pick(28, 0).pick(44, 2.5).pick(58, -2.5);
+  b.left(44, 60).pick(22, -1);
+  b.set({ surf: SURF.gravel });
+  b.go(90).obst(16, -2.4, "cones", 0.5).obst(16, 2.4, "cones", 0.5).pick(16, 0).bump(40, "ramp").pick(58, 0, "mix").gate(76, "scaffold", 3.4);
+  b.right(52, 90).pick(26, 2);
+  b.go(80, 3).obst(20, 2.4, "barrier", 0.9).pick(20, -2.4).obst(44, -2.4, "barrier", 0.9).pick(44, 2.4, "silly").pick(64, 0);
+  b.set({ surf: SURF.planks, hw: 4.3 });
+  b.go(60).gate(14, "beam", 3.2, -99, 0.3).pick(14, 2.4).pick(32, 0, "mix").bump(48, "ramp");
+  b.set({ surf: SURF.gravel, hw: 5 });
+  b.left(56, 110, -3).pick(28, -2);
+  b.go(84).obst(30, 0, "mixer", 1.3).pick(30, -3.2).pick(30, 3.2, "mix").strap(56, 0).gate(72, "scaffold", 3.1);
+  b.right(46, 70).pick(23, 1.5);
+  b.set({ surf: SURF.asphalt });
+  b.go(70).bump(16, "ramp").pick(34, 0, "silly").obst(52, -2.3, "cones", 0.5).obst(52, 2.3, "cones", 0.5).pick(52, 0);
+  b.right(50, 90).pick(25, 2, "mix");
+  b.set({ surf: SURF.gravel });
+  b.go(80, 4).gate(18, "beam", 3.0, -0.3, 99).pick(18, -2.4).obst(42, 2.4, "barrier", 0.9).pick(42, -2.4, "mix").pick(62, 2.4).deco(40, "towercrane", 1, 6);
+  b.left(48, 90).pick(24, -1.5);
+  b.set({ surf: SURF.sand });
+  b.go(50).pick(18, 0, "silly").pick(34, -2);
+  b.set({ surf: SURF.gravel });
+  b.left(44, 60, -4).pick(22, -1, "gold");
+  b.go(90, -3).bump(20, "ramp").picks(36, [2.4, 0, -2.4], 14, "mix").gate(80, "scaffold", 3.3);
+  b.right(46, 70);
+  b.set({ surf: SURF.asphalt });
+  b.go(84).picks(12, [0, -2.5, 2.5, 0], 14, "mix").deco(34, "towercrane", -1, 8);
+}
+
+// ------------------------------------------------------------------ Beach boardwalk
+// Planks by the sea, soft sand that slows the bike, gusts off the water and people everywhere.
+function beach(b) {
+  b.set({ theme: T.beach, hw: 5, surf: SURF.planks });
+  b.go(70).pick(28, 0).pick(44, -2.5).pick(60, 2.5);
+  b.left(46, 60).pick(23, -1);
+  b.go(90).wind(6, 76, 2.1, 1).pick(18, 2.4).obst(36, -2.2, "crowd", 1.0).pick(36, 2.4, "mix").pick(56, -1).gate(74, "bunting", 3.6);
+  b.right(50, 80).pick(25, 1.5);
+  b.set({ surf: SURF.sand, hw: 5.5 });
+  b.go(70).obst(20, 2.4, "parasol", 0.9).pick(20, -2.4).obst(44, -2.4, "parasol", 0.9).pick(44, 2.4, "silly").pick(60, 0);
+  b.set({ surf: SURF.planks, hw: 4.6 });
+  b.left(54, 100).pick(27, -2);
+  b.go(84).gate(16, "palm", 3.3, -99, 0.3).pick(16, 2.4).wind(24, 56, -2.3, 1).pick(40, 0, "mix").obst(60, 0, "crowd", 1.0).pick(60, -3.1).pick(60, 3.1).strap(76, 0);
+  b.right(46, 70).pick(23, 1.5);
+  b.set({ surf: SURF.sand, hw: 5.5 });
+  b.go(66).pick(16, 0, "mix").obst(36, 2.3, "parasol", 0.9).pick(36, -2.3).pick(54, 2).deco(30, "ferris", -1, 10);
+  b.set({ surf: SURF.planks, hw: 4.6 });
+  b.right(50, 90).pick(25, 2);
+  b.go(90).wind(8, 74, 2.5, 1).gate(20, "palm", 3.1, -0.3, 99).pick(20, -2.4).pick(40, 2.4, "silly").obst(58, -2, "cart", 1.1).pick(58, 2.4).pick(76, 0, "mix");
+  b.left(48, 90).pick(24, -1.5);
+  b.go(70).gate(16, "bunting", 3.3).obst(36, 0, "crowd", 1.0).pick(36, -3.0, "mix").pick(36, 3.0).bump(56, "hump");
+  b.set({ surf: SURF.sand, hw: 5.5 });
+  b.left(44, 60).pick(22, -1, "gold");
+  b.set({ surf: SURF.planks, hw: 4.6 });
+  b.go(100).wind(6, 86, -2.2, 1).picks(14, [0, 2.4, -2.4, 0], 15, "mix").gate(78, "palm", 3.3, -99, 0.3);
+  b.right(46, 70);
+  b.go(84).picks(12, [-2.4, 0, 2.4], 16, "mix").deco(44, "lighthouse", 1, 24);
+}
+
+// ------------------------------------------------------------------ The first ride
+// A short, wide, kind road for a courier's very first minute: steer to parcels, lean through a
+// gentle bend, duck under a banner, brake before a tighter bend, deliver. Nothing here can crash.
+export const FIRST_STEPS = { lean: 78, duck: 140, brake: 226, home: 290 };
+export function firstTrack() {
+  const b = new RouteBuilder();
+  b.set({ theme: T.oldtown, hw: 5.5, surf: SURF.asphalt });
+  b.go(80).pick(30, 0).pick(46, -2.4).pick(62, 2.4);
+  b.left(60, 40).pick(30, -0.8);
+  b.go(80).pick(12, 0).pick(28, 1.6).gate(56, "banner", 2.55);
+  b.go(30);
+  b.right(40, 70);
+  b.go(96).pick(20, 0).pick(36, -2).pick(52, 2).pick(64, 0, "pizza");
+  return b.build();
+}
+
 /** The road of a route. */
 export function routeTrack(id) {
   const r = routeById(id);
@@ -209,12 +323,16 @@ export function routeTrack(id) {
 
 // ------------------------------------------------------------------ Daily route
 export const DAILY_TWISTS = ["windy", "silly", "fragile", "heavy", "slippery", "golden", "double"];
+/** From this UTC day on (22 December 2026) the daily route also comes from the three newer districts. */
+export const DAILY_NINE_FROM = 20809;
+const DAILY_POOL = [...FIRST_SIX, "docks", "site", "beach"];
 
 /** The same route and twist for everyone on a UTC day. */
 export function dailyPlan(day = utcDay()) {
   const r = rng(day * 7919 + 13);
   r(); r();
-  return { day, route: ROUTES[Math.floor(r() * ROUTES.length)].id, twist: DAILY_TWISTS[Math.floor(r() * DAILY_TWISTS.length)], seed: day };
+  const pool = day >= DAILY_NINE_FROM ? DAILY_POOL : FIRST_SIX;
+  return { day, route: pool[Math.floor(r() * pool.length)], twist: DAILY_TWISTS[Math.floor(r() * DAILY_TWISTS.length)], seed: day };
 }
 
 export function dailyTrack(plan) {
@@ -246,15 +364,16 @@ export function endlessTrack(seed, km = 18) {
   const rand = rng(seed);
   const b = new RouteBuilder();
   let theme = rand.int(0, 4), themeLeft = 520, heading = 0, sinceDrop = 0, sinceStrap = 0;
-  const surfFor = [[SURF.asphalt, SURF.cobble, SURF.bricks], [SURF.bricks, SURF.cobble], [SURF.gravel, SURF.asphalt, SURF.planks], [SURF.asphalt, SURF.planks, SURF.wet], [SURF.asphalt, SURF.gravel], [SURF.wet, SURF.asphalt]];
-  const gateFor = ["banner", "bunting", "branch", "pipe", "cablecar", "neon"];
-  const obstFor = [["bollard", 0.35], ["crates", 0.8], ["bench", 0.8], ["buoy", 0.7], ["rock", 0.8], ["bollard", 0.35]];
+  const surfFor = [[SURF.asphalt, SURF.cobble, SURF.bricks], [SURF.bricks, SURF.cobble], [SURF.gravel, SURF.asphalt, SURF.planks], [SURF.asphalt, SURF.planks, SURF.wet], [SURF.asphalt, SURF.gravel], [SURF.wet, SURF.asphalt],
+    [SURF.wet, SURF.slick, SURF.wet], [SURF.gravel, SURF.asphalt], [SURF.planks, SURF.sand, SURF.planks]];
+  const gateFor = ["banner", "bunting", "branch", "pipe", "cablecar", "neon", "crane", "scaffold", "bunting"];
+  const obstFor = [["bollard", 0.35], ["crates", 0.8], ["bench", 0.8], ["buoy", 0.7], ["rock", 0.8], ["bollard", 0.35], ["barrel", 0.55], ["cones", 0.5], ["parasol", 0.9]];
   b.set({ theme, hw: 5, surf: SURF.asphalt });
   b.go(70).pick(30, 0).pick(46, -2.6).pick(60, 2.6);
   const lanes = [-2.8, 0, 2.8];
   while (b.len < km * 1000) {
     const hard = Math.min(1, b.len / 5000); // 0 → 1 over the first 5 km
-    if (themeLeft <= 0) { theme = (theme + 1 + rand.int(0, 3)) % 6; themeLeft = rand.range(450, 700); }
+    if (themeLeft <= 0) { theme = (theme + 1 + rand.int(0, 3)) % THEMES.length; themeLeft = rand.range(450, 700); }
     b.set({ theme, surf: rand.chance(0.6) ? surfFor[theme][0] : rand.pick(surfFor[theme]), hw: rand.chance(0.2 + hard * 0.2) ? 4.3 : 5 });
     const before = b.len;
     const kind = rand();
@@ -280,9 +399,10 @@ export function endlessTrack(seed, km = 18) {
       b.go(60).pick(14, rand.pick(lanes), slot());
       if (rand.chance(0.4)) { const left = rand.chance(0.5); b.gate(36, gateFor[theme], clear, left ? -99 : -0.3, left ? 0.3 : 99).pick(36, left ? 2.7 : -2.7, slot()); }
       else b.gate(36, gateFor[theme], clear).pick(52, rand.pick(lanes), slot());
-    } else if (kind < 0.7) { // wind
+    } else if (kind < 0.7) { // wind (gusts at the beach, puddles on the docks)
       const len = rand.range(60, 90);
-      b.go(len + 10).wind(5, len, rand.sign() * rand.range(1.7, 2.2 + hard * 1.1)).pick(20, rand.pick(lanes), slot()).pick(len - 14, rand.pick(lanes), slot());
+      b.go(len + 10).wind(5, len, rand.sign() * rand.range(1.7, 2.2 + hard * 1.1), theme === T.beach ? 1 : 0).pick(20, rand.pick(lanes), slot()).pick(len - 14, rand.pick(lanes), slot());
+      if (theme === T.docks) b.puddle(len / 2, rand.pick(lanes) * 0.6, 1.5);
     } else if (kind < 0.78) { // a hill
       const dy = rand.range(2, 5) * rand.sign();
       b.go(50, dy).pick(25, rand.pick(lanes), slot());

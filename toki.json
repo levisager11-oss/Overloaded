@@ -82,8 +82,8 @@
       "id": "gold6",
       "name": "Golden city",
       "name_de": "Goldene Stadt",
-      "description": "Win gold on all six routes",
-      "description_de": "Gewinne Gold auf allen sechs Routen",
+      "description": "Win gold in Old Town, Market Street, The Park, Harbour, Hill Road and Night Shift",
+      "description_de": "Gewinne Gold in Altstadt, Marktgasse, Park, Hafen, Bergstrasse und Nachtschicht",
       "icon": "👑"
     },
     {
@@ -157,6 +157,110 @@
       "description": "Own every bike",
       "description_de": "Besitze jedes Fahrrad",
       "icon": "🚲"
+    },
+    {
+      "id": "docks",
+      "name": "Rain courier",
+      "name_de": "Regenkurier",
+      "description": "Win bronze on the Rainy Docks",
+      "description_de": "Gewinne Bronze in den Nassen Docks",
+      "icon": "🌧️"
+    },
+    {
+      "id": "site",
+      "name": "Hard hat",
+      "name_de": "Bauhelm",
+      "description": "Win bronze on the Building Site",
+      "description_de": "Gewinne Bronze auf der Baustelle",
+      "icon": "🏗️"
+    },
+    {
+      "id": "beach",
+      "name": "Beach run",
+      "name_de": "Strandlauf",
+      "description": "Win bronze on the Beach Boardwalk",
+      "description_de": "Gewinne Bronze auf der Strandpromenade",
+      "icon": "🏖️"
+    },
+    {
+      "id": "gold9",
+      "name": "Gold everywhere",
+      "name_de": "Überall Gold",
+      "description": "Win gold on all nine routes",
+      "description_de": "Gewinne Gold auf allen neun Routen",
+      "icon": "🏆"
+    },
+    {
+      "id": "puddles",
+      "name": "Puddle surfer",
+      "name_de": "Pfützensurfer",
+      "description": "Ride through 8 puddles in one ride and still deliver",
+      "description_de": "Fahr in einer Fahrt durch 8 Pfützen und liefere trotzdem ab",
+      "icon": "💦"
+    },
+    {
+      "id": "airmail",
+      "name": "Airmail",
+      "name_de": "Luftpost",
+      "description": "Land 4 jumps in one ride without losing a parcel, and deliver",
+      "description_de": "Lande in einer Fahrt 4 Sprünge, ohne ein Paket zu verlieren, und liefere ab",
+      "icon": "🛫"
+    },
+    {
+      "id": "lobster",
+      "name": "Snappy delivery",
+      "name_de": "Zwickige Zustellung",
+      "description": "Deliver the lobster pot",
+      "description_de": "Stell den Hummerkorb zu",
+      "icon": "🦞"
+    },
+    {
+      "id": "surf",
+      "name": "Surf's up",
+      "name_de": "Wellenreiter",
+      "description": "Deliver the surfboard",
+      "description_de": "Stell das Surfbrett zu",
+      "icon": "🏄"
+    },
+    {
+      "id": "tuned",
+      "name": "Tuned up",
+      "name_de": "Aufgerüstet",
+      "description": "Fit a part to your bike in the garage",
+      "description_de": "Bau in der Garage ein Teil an dein Rad",
+      "icon": "🔧"
+    },
+    {
+      "id": "workshop",
+      "name": "Full workshop",
+      "name_de": "Volle Werkstatt",
+      "description": "Own every part",
+      "description_de": "Besitze jedes Teil",
+      "icon": "🧰"
+    },
+    {
+      "id": "level20",
+      "name": "Old hand",
+      "name_de": "Alter Hase",
+      "description": "Reach courier level 20",
+      "description_de": "Erreiche Kurierstufe 20",
+      "icon": "⭐"
+    },
+    {
+      "id": "week",
+      "name": "Every single day",
+      "name_de": "Jeden Tag",
+      "description": "Ride the daily route 7 days in a row",
+      "description_de": "Fahr die Tagesroute 7 Tage in Folge",
+      "icon": "🗓️"
+    },
+    {
+      "id": "overtime",
+      "name": "Overtime",
+      "name_de": "Überstunden",
+      "description": "Keep an endless shift going for 5 minutes",
+      "description_de": "Halte eine Endlosschicht 5 Minuten am Laufen",
+      "icon": "⏰"
     }
   ],
   "boards": [
@@ -221,6 +325,13 @@
       "score_order": "high",
       "score_format": "points",
       "day_list": true
+    },
+    {
+      "id": "city",
+      "name": "All routes together",
+      "name_de": "Alle Routen zusammen",
+      "score_order": "high",
+      "score_format": "points"
     }
   ]
 }

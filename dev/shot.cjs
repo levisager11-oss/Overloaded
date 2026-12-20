@@ -7,7 +7,7 @@ const { chromium } = require("playwright");
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push("PAGEERROR " + e.message));
-  await page.goto("http://localhost:5199" + path);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}` + path);
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 30000 }).catch(() => errors.push("not ready"));
   await page.waitForTimeout(+wait);
   await page.screenshot({ path: out });

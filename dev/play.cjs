@@ -10,7 +10,7 @@ const { chromium } = require("playwright");
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(m.text().slice(0, 300)); });
   page.on("pageerror", (e) => errors.push("PAGEERROR " + e.message + "\n" + (e.stack || "").split("\n").slice(0, 4).join("\n")));
-  await page.goto("http://localhost:5199" + path);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}` + path);
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 }).catch(() => errors.push("not ready"));
   for (const s of steps) {
     const i = s.indexOf(":"), k = s.slice(0, i), v = s.slice(i + 1);

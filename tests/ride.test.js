@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { rng } from "../src/util.js";
 import { createStack, addParcel, stepStack, topHeight, shear, SHED_ANGLE } from "../src/sim/stack.js";
 import { createRun, startRun, stepRun, finish, scoreParcels, DT } from "../src/sim/run.js";
-import { ROUTES, routeTrack, endlessTrack } from "../src/data/routes.js";
+import { ROUTES, routeTrack, endlessTrack, firstTrack } from "../src/data/routes.js";
+import { RouteBuilder, SURF } from "../src/sim/track.js";
+import { BIKES, rideStats } from "../src/data/bikes.js";
 import { botRide } from "./bot.js";
 
 // the stack's little random shakes, the same on every run
@@ -75,6 +77,38 @@ describe("a ride", () => {
       expect(best).toBeGreaterThanOrEqual(r.medals[2]);
     });
   }
+  it("the first ride is kind: nothing crashes, even riding into the walls", () => {
+    const run = createRun({ track: firstTrack(), time: 600, gentle: true, bike: { ...BIKES.city, hold: 1.5 } });
+    startRun(run);
+    for (let i = 0; i < 60 * 50 && run.state === "riding"; i++) stepRun(run, { steer: Math.sin(i / 40) > 0 ? 1 : -1, brake: false, duck: false });
+    expect(run.stats.crashes).toBe(0);
+  });
+  it("a puddle sends the bike sliding, and grippy tyres keep it calmer", () => {
+    const slide = (bike) => {
+      const b = new RouteBuilder();
+      b.set({ hw: 6, surf: SURF.wet }); b.go(120).puddle(30, 0, 1.6);
+      const run = createRun({ track: b.build(), time: 60, bike });
+      startRun(run);
+      for (let i = 0; i < 60 * 7; i++) stepRun(run, { steer: 0, brake: false, duck: false });
+      return { n: run.stats.puddles, d: Math.abs(run.bike.d) };
+    };
+    const plain = slide({ ...BIKES.city }), grippy = slide(rideStats("city", { tyres: "grippy" }));
+    expect(plain.n).toBe(1);
+    expect(plain.d).toBeGreaterThan(0.4);
+    expect(grippy.d).toBeLessThan(plain.d);
+  });
+  it("chunky tyres and the beach cruiser lose less speed in sand", () => {
+    const top = (bike) => {
+      const b = new RouteBuilder();
+      b.set({ hw: 6, surf: SURF.sand }); b.go(200);
+      const run = createRun({ track: b.build(), time: 60, bike });
+      startRun(run);
+      for (let i = 0; i < 60 * 8; i++) stepRun(run, { steer: 0, brake: false, duck: false });
+      return run.bike.v;
+    };
+    expect(top(rideStats("city", { tyres: "chunky" }))).toBeGreaterThan(top(rideStats("city")) * 1.1);
+    expect(top(rideStats("cruiser"))).toBeGreaterThan(top(rideStats("city")) * 1.1);
+  });
   it("an endless shift keeps going while parcels get handed over", () => {
     const x = botRide(endlessTrack(9, 6), { mode: "endless", greed: 8, seed: 2, time: 60, maxTime: 600 });
     expect(x.stats.deliveries).toBeGreaterThanOrEqual(3);
