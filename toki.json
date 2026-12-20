@@ -7,18 +7,10 @@
   "controls_de": "Pfeiltasten oder A/D zum Lenken, Hoch/W/Shift zum Ducken, Runter/S/Leertaste zum Bremsen, B für die Klingel. Auf dem Handy: links ziehen zum Lenken, rechts die Knöpfe zum Bremsen und Ducken.",
   "category": "racing",
   "engine": "Three.js",
-  "version": "2.0",
-  "update_title": "Three new districts and a friendlier first ride",
+  "version": "2.0.1",
+  "update_title": "New music for the new districts",
   "notes": [
-    "Your very first ride is now a short, kind one: a card shows what to do next, from steering to ducking and braking, and nothing can crash",
-    "The big Ride! button on the title starts your next route straight away",
-    "New district: Beach Boardwalk, with soft sand that slows you, sharp gusts off the sea and crowds to weave through (opens after bronze in The Park)",
-    "New district: Rainy Docks, with puddles that send the bike sliding, wet planks and crates swinging from cranes (opens after bronze at the Harbour)",
-    "New district: Building Site, with ramps that throw your stack in the air, scaffolding to duck under and barriers (opens after bronze on Hill Road)",
-    "Three new bikes: a beach cruiser for sand, a mountain bike with springs and an e-bike that pulls away like a rocket",
-    "Parts for your bike in the garage: grippy tyres, chunky tyres, bungee cords and a sprung fork",
-    "Six new parcels for the parcel book, from a lobster pot to a surfboard",
-    "13 new achievements, a new list for all routes together, and the new districts in races and the daily route"
+    "Beach Boardwalk, Rainy Docks and Building Site now have their own bouncy ride music"
   ],
   "cover_image": "cover.jpg",
   "screenshots": [

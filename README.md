@@ -61,7 +61,7 @@ dev server port and route.
 - `src/net/` and `relay/`: online races. The relay is a Cloudflare Worker with one Durable Object
   per room (`relay/README.md`). Games from 2.0 connect with `&f=2`; a room only rides the newer
   routes while every game in it sent that, and an older game can't join a room set to one.
-- Music in `public/music/` was made with ElevenLabs; every sound effect is made in code (also the
+- Music in `public/music/` was made with ElevenLabs (`districts.mp3` plays on the Beach Boardwalk, Rainy Docks and Building Site); every sound effect is made in code (also the
   rain on the docks, the waves at the beach and the splash of a puddle).
 
 ## Toki

@@ -294,7 +294,7 @@ async function ride(ctx) {
   hud.show({ medals, kind: ctx.kind });
   hud.update(G.ses.view());
   G.scene = "ride"; G.paused = false; G.done = 0; G.shown = false; G.countN = 4; G.countT = 3.3; G.frames = 0; G.frameT = 0;
-  audio.music(G.theme === "night" ? "night" : "ride");
+  audio.music(G.theme === "night" ? "night" : ["beach", "docks", "site"].includes(home) ? "districts" : "ride");
   audio.duckMusic(false);
   input.reset();
   const hints = save.data.hints;

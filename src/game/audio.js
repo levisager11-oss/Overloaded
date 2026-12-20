@@ -6,7 +6,7 @@ let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null, 
 const weather = { rain: 0, sea: 0 };
 // The music loops: where the loop starts in the file and how long it is (seconds). Each file
 // has a little of the loop's end before it and of its start after it, so the join is seamless.
-const LOOPS = { ride: [0.3, 99.31279], menu: [0.3, 100.00107], night: [0.3, 106.6688] };
+const LOOPS = { ride: [0.3, 99.31279], menu: [0.3, 100.00107], night: [0.3, 106.6688], districts: [0.3, 96] };
 const music = { src: null, gain: null, name: "", want: "", files: new Map(), ticket: 0 };
 
 function boot() {
