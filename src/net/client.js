@@ -10,7 +10,7 @@ export const randomCode = () => Array.from({ length: 4 }, () => LETTERS[Math.flo
 
 /**
  * h: { hello() → { name, look }, onRoom(room | null, error?), onStart(msg), onState(id, s),
- *      onFirst(msg), onResults(list), onGone(id) }
+ *      onFirst(msg), onResults(list), onGone(id), onLeave() (the player left the room) }
  */
 export function createNet(h) {
   let ws = null, closing = false, tries = 0;
@@ -19,7 +19,7 @@ export function createNet(h) {
     get on() { return !!ws && ws.readyState === 1; },
     create() { tries = 0; open(randomCode(), true); },
     join(code) { code = String(code).toUpperCase(); if (new RegExp(`^[${LETTERS}]{4}$`).test(code)) open(code, false); else h.onRoom(null, "none"); },
-    leave() { closing = true; try { ws?.close(1000); } catch { /* gone already */ } ws = null; net.room = null; },
+    leave() { const was = !!net.room; closing = true; try { ws?.close(1000); } catch { /* gone already */ } ws = null; net.room = null; if (was) h.onLeave?.(); },
     send(m) { if (net.on) try { ws.send(JSON.stringify(m)); } catch { /* dropped */ } },
     setRoute(id) { net.send({ t: "route", id }); },
     start() { net.send({ t: "start" }); },

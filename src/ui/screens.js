@@ -245,7 +245,7 @@ export function createScreens(app) {
       refreshCoins();
       if (b.level1 > b.level0) { extras.append(el(".banner", { style: "background:var(--mint-d)" }, icon("cup"), t("res.level", { n: b.level1 }))); audio.level(); await wait(350); }
       for (const id of b.unlocked) { extras.append(el(".banner", null, el("img", { src: thumb(id) || undefined, alt: "" }), el("div", null, el("small", { style: "display:block;opacity:.7" }, t("res.unlock")), t(`p.${id}`)))); await wait(250); }
-      for (const id of b.opened) extras.append(el(".banner", { style: "background:var(--sky-d)" }, icon("pin"), t("res.opened", { name: routeName(id) })));
+      if (b.opened.length) extras.append(el(".banner", { style: "background:var(--sky-d)" }, icon("pin"), b.opened.length > 1 ? t("res.opened2", { a: routeName(b.opened[0]), b: routeName(b.opened[1]) }) : t("res.opened", { name: routeName(b.opened[0]) })));
       if (b.firstTime) extras.append(el(".banner", { style: "background:var(--sun-d)" }, icon("wrench"), t("res.gift")));
       buttons.style.visibility = "";
       buttons.classList.add("pop");

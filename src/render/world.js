@@ -15,7 +15,7 @@ const CURB = 0.14, FLAT = 21, VERGE = 5.5, TC = 4, LAND_R = 100, NEAR_R = 28;
 const smooth01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const WALK_COL = [0xe6d9c3, 0xf0d9b8, 0x7cc85a, 0xc9ced8, 0xd8d2c4, 0x3a3f6a, 0xa9b0bb, 0xd9cfb8, 0xf6ead0];
 const GROUND_COL = [0xd9ccb4, 0xe8cfa6, 0x66bb4e, 0xbfc5d0, 0x7fbf52, 0x2c3458, 0x8f99a5, 0xc9b48a, 0xf0dca4];
-const FAR_COL = [0x7cc85a, 0x86cc5e, 0x66bb4e, 0x8fd0a0, 0x7fbf52, 0x2a4450, 0x7d9a8e, 0xa6b26a, 0xe6cf96];
+const FAR_COL = [0x7cc85a, 0x86cc5e, 0x66bb4e, 0x8fd0a0, 0x7fbf52, 0x2a4450, 0x7d9a8e, 0xa6b26a, 0x9fcf7c];
 const LAMP_STYLE = ["classic", "classic", "classic", "modern", "classic", "modern", "modern", "modern", "classic"];
 const BEACH = 8, SAND = 0xf0dca4;
 let roadMats = null;

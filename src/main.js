@@ -573,6 +573,7 @@ const net = createNet({
     document.querySelector("#hud .clock")?.classList.remove("hide");
   },
   onResults(list) { if (G.race) G.race.results = list; },
+  onLeave() { toki.room(null); roomSeen = ""; },
   onGone(id) { G.ses?.dropRemote(id); G.race?.others.get(id)?.tag?.remove(); G.race?.others.delete(id); },
 });
 app.net = net;

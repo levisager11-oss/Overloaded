@@ -5,12 +5,21 @@ and shakier: lean gently into corners, duck under bridges and deliver before it 
 
 Play it on Toki: https://overloaded.playtoki.app/
 
-- **Routes**: six districts (Old Town, Market Street, The Park, Harbour, Hill Road, Night Shift),
-  unlocked one after another, each with bronze, silver and gold for the parcels you deliver.
+- **First ride**: a new courier's first minute is a short, wide road that cannot crash. A card at
+  the top says what to do next (steer, lean gently, duck, brake, deliver). The title's big
+  **Ride!** starts it; once it is done the same button starts the next route.
+- **Routes**: nine districts, each with bronze, silver and gold for the parcels you deliver. The
+  first six open one after another as they always did (Old Town, Market Street, The Park,
+  Harbour, Hill Road, Night Shift); the three from 2.0 branch off them: **Beach Boardwalk** after
+  The Park (soft sand, sharp gusts off the sea, crowds), **Rainy Docks** after Harbour (rain,
+  puddles that make the bike slide, wet planks, crane hooks) and **Building Site** after Hill Road
+  (ramps, scaffolding, beams, barriers, gravel).
 - **Endless shift**: hand parcels over at green bays to win time; three crashes end the shift.
-- **Daily route**: the same route and twist for everyone, new at 00:00 UTC.
+- **Daily route**: the same route and twist for everyone, new at 00:00 UTC (from 22 December 2026
+  it also picks the three newer districts).
 - **Race friends**: rooms with a 4-letter code, up to 8 couriers, bump into each other's stacks.
-- **Garage and parcel book**: bikes, paint, jerseys, hats and bells; 21 kinds of parcels.
+- **Garage and parcel book**: nine bikes, parts that change how a bike rides (grippy or chunky
+  tyres, bungee cords, a sprung fork), paint, jerseys, hats and bells; 27 kinds of parcels.
 
 ## Controls
 
@@ -32,24 +41,52 @@ steps per picture (for slow test machines), `?relay=ws://localhost:8787` uses a 
 `dev/play.cjs` and `dev/race.cjs` drive the game in a headless browser for screenshots.
 
 `tests/tune*.mjs` print how computer riders do on each route (`node tests/tune2.mjs`), for
-balancing.
+balancing. `PORT=5113 node dev/play.cjs …` and `PORT=… ROUTE=docks node dev/race.cjs` use another
+dev server port and route.
 
 ## How it is made
 
 - `src/sim/`: the ride itself, without any drawing: the road (`track.js`), the bike (`bike.js`),
   the tower of parcels (`stack.js`, a balanced broom that sways late) and one ride (`run.js`).
-- `src/data/`: routes, the daily route and the endless road, parcels, bikes and the shop.
+- `src/data/`: routes (and the first ride, `firstTrack`), the daily route and the endless road,
+  parcels (a parcel's `home` is the district where it turns up from the start), bikes, parts
+  (`rideStats` adds a bike's and its parts' perks: `loose`, `accel`, `grip`, `wet`, `soft`, see
+  `sim/bike.js`) and the shop. A track stores its theme as a number: only add themes at the end of
+  `THEMES`. New routes need an `after` (the route whose bronze opens them).
 - `src/render/`: Three.js: the toy city built from code (houses, props, parcels, the courier),
   lighting, shadows and the picture's finish (`engine.js`).
 - `src/game/`: a ride on screen (`session.js`), sound and music, saves, controls, texts (English
   and German), Toki.
 - `src/ui/`: menus, HUD and results, plain DOM and CSS.
 - `src/net/` and `relay/`: online races. The relay is a Cloudflare Worker with one Durable Object
-  per room (`relay/README.md`).
-- Music in `public/music/` was made with ElevenLabs; every sound effect is made in code.
+  per room (`relay/README.md`). Games from 2.0 connect with `&f=2`; a room only rides the newer
+  routes while every game in it sent that, and an older game can't join a room set to one.
+- Music in `public/music/` was made with ElevenLabs; every sound effect is made in code (also the
+  rain on the docks, the waves at the beach and the splash of a puddle).
 
 ## Toki
 
 `toki.json` describes the game for Toki (texts, high-score lists, achievements, pictures).
+Lists: the main one is the tallest stack delivered (cm); one per route of the first six, the
+endless shift, the daily route (a day list) and `city`, every route's best points added up (the
+three newer districts have no list of their own: only two of Toki's list slots were left).
+
+Stats moments (`toki.event`, sent once per visit by `stat()` in `main.js`; Toki counts each once per
+player and day):
+
+| Name | When |
+| --- | --- |
+| `game-start` | the game has loaded |
+| `first-ride-start` | the first ride starts |
+| `first-ride-steer` | the second parcel of the first ride is picked up |
+| `first-ride-duck` | the courier is past the banner to duck under |
+| `first-ride-brake` | the courier is past the sharp bend |
+| `first-ride-done` | the first ride delivered something |
+| `district-<id>` | a ride on that route starts (`oldtown`, `market`, `park`, `beach`, `harbour`, `docks`, `hills`, `site`, `night`) |
+| `medal-won` | a route's first medal |
+| `endless-played` | an endless shift ended |
+| `daily-played` | a daily route ended |
+| `room-opened` / `room-joined` | in a room for racing friends: opened it / joined it |
+
 `.github/workflows/toki.yml` builds the game and puts it on Toki on every push to `main`,
 without a key: Toki accepts the upload because the game follows this repository.

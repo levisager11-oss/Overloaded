@@ -48,7 +48,7 @@ export const LOOKS = {
   hills:   { skyTop: 0x6f8fe0, skyBot: 0xffd9b0, fog: 0xf7d5b4, fogNear: 70, fogFar: 320, sun: 0xffc98a, sunI: 3.3, dir: [-0.72, 0.42, 0.55], hemiSky: 0xcdd8ff, hemiGround: 0xe0b890, hemiI: 0.95, env: 0.45, exposure: 1.04, ground: 0x93c95a, cloud: 0xffe6cf },
   night:   { skyTop: 0x070a24, skyBot: 0x2b2f78, fog: 0x1a1d52, fogNear: 45, fogFar: 230, sun: 0xa9bcff, sunI: 1.15, dir: [0.4, 0.8, -0.45], hemiSky: 0x5a66c8, hemiGround: 0x3a2f5e, hemiI: 0.95, env: 0.16, exposure: 1.08, ground: 0x2c4a52, cloud: 0x3b4190, night: true },
   docks:   { skyTop: 0x62758f, skyBot: 0xb9c5d3, fog: 0xa9b6c6, fogNear: 45, fogFar: 230, sun: 0xe4ebf4, sunI: 1.7, dir: [0.3, 0.86, -0.4], hemiSky: 0xc8d3e0, hemiGround: 0x8d98a8, hemiI: 1.35, env: 0.5, exposure: 1.06, ground: 0x6f9a86, cloud: 0xc2ccd8, rain: true },
-  site:    { skyTop: 0x5d9ce0, skyBot: 0xf3e3c4, fog: 0xeedfc3, fogNear: 60, fogFar: 290, sun: 0xffe2b0, sunI: 3.2, dir: [-0.5, 0.72, -0.48], hemiSky: 0xdde8ff, hemiGround: 0xd8b98a, hemiI: 1.0, env: 0.45, exposure: 1.03, ground: 0xb9b07a, cloud: 0xfff4e0 },
+  site:    { skyTop: 0x3f8be0, skyBot: 0xd6eafc, fog: 0xd9e6f0, fogNear: 75, fogFar: 320, sun: 0xffe7bf, sunI: 3.1, dir: [-0.5, 0.72, -0.48], hemiSky: 0xd6e6ff, hemiGround: 0xc9a77a, hemiI: 0.95, env: 0.45, exposure: 0.97, ground: 0xb9b07a, cloud: 0xffffff },
   beach:   { skyTop: 0x1f9df0, skyBot: 0xc7f2ff, fog: 0xc9f0ff, fogNear: 90, fogFar: 360, sun: 0xfffbea, sunI: 3.4, dir: [0.42, 0.8, 0.45], hemiSky: 0xd2f0ff, hemiGround: 0xf3dfaa, hemiI: 1.15, env: 0.55, exposure: 1.0, ground: 0xf0dca4, cloud: 0xffffff },
 };
 
