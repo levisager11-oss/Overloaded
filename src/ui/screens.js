@@ -7,7 +7,7 @@ import { SHOP, BIKES, PAINTS, JERSEYS, PARTS } from "../data/bikes.js";
 import { PARCELS, PARCEL_IDS } from "../data/parcels.js";
 import { audio } from "../game/audio.js";
 import { formatHeight, utcDay } from "../util.js";
-import { thumb, fillThumbs } from "./thumbs.js";
+import { thumb, fillThumbs, startThumbs, finishThumbs } from "./thumbs.js";
 
 const hex = (n) => "#" + n.toString(16).padStart(6, "0");
 const R = () => `${(Math.random() * 3 - 1.5).toFixed(1)}deg`;
@@ -167,6 +167,7 @@ export function createScreens(app) {
         got ? t(`p.${id}`) : t("book.unknown"),
         el("span.price", null, got ? t("book.times", { n: got }) : p.home ? t("book.home", { route: routeName(p.home) }) : p.level > lvl ? t("book.level", { n: p.level }) : p.rare ? t("book.rare") : (p.silly ? t(`p.${id}.sub`) : " ")));
     }));
+    startThumbs();
     setTimeout(() => fillThumbs(grid), 0);
     return el(".screen.dim", null, el(".topbar", null, backBtn(app), el(".h1", { style: "color:#fff" }, t("book.title")), el(".grow"), el("span.chip", null, t("book.count", { a: seen, b: PARCEL_IDS.length }))),
       el(".center", { style: "padding-top:.8em" }, el(".label.pop", { style: "width:min(52em,100%);height:100%" }, grid)));
@@ -176,7 +177,11 @@ export function createScreens(app) {
   S.settings = (props = {}) => {
     const s = save.data.settings;
     const slider = (key, onInput) => el("input", { type: "range", min: 0, max: 1, step: 0.05, value: s[key], "aria-label": t(`set.${key}`), on: { input: (e) => { s[key] = Number(e.target.value); save.write(); audio.volumes(); onInput?.(); } } });
-    const seg = (opts, cur, set) => { const box = el(".seg"); const draw = () => { box.textContent = ""; for (const [v, label] of opts) box.append(el(`button${cur() === v ? ".on" : ""}`, { on: { click: () => { audio.tab(); set(v); save.write(); draw(); } } }, label)); }; draw(); return box; };
+    const seg = (opts, cur, set) => { const box = el(".seg"); const draw = () => { box.textContent = ""; for (const [v, label] of opts) box.append(el(`button${cur() === v ? ".on" : ""}`, { on: { click: () => { if (box.classList.contains("locked")) return; audio.tab(); set(v); save.write(); draw(); } } }, label)); }; box.redraw = draw; draw(); return box; };
+    // battery saver draws at the cheapest quality: the player's own choice shows dimmed and comes back when it is off
+    const quality = seg([["auto", t("set.q.auto")], ["low", t("set.q.low")], ["medium", t("set.q.medium")], ["high", t("set.q.high")]], () => s.quality, (v) => { s.quality = v; app.applyQuality(); });
+    const lockQuality = () => { quality.classList.toggle("locked", !!s.saver); quality.setAttribute("aria-disabled", s.saver ? "true" : "false"); for (const b of quality.children) b.disabled = !!s.saver; };
+    lockQuality();
     const back = props.from === "pause" ? () => app.pause(true) : () => app.nav("title");
     let sure = false; const reset = el("div");
     const drawReset = () => { reset.textContent = ""; reset.append(sure ? el(".row", null, el("span.grow", null, t("set.reset.sure")), btn(t("set.yes"), () => { save.reset(); app.reload(); }, "red small"), btn(t("set.no"), () => { sure = false; drawReset(); }, "paper small")) : el("button.sub", { style: "text-decoration:underline", on: { click: () => { sure = true; drawReset(); } } }, t("set.reset"))); };
@@ -185,7 +190,8 @@ export function createScreens(app) {
       el(".center", null, el(".label.pop", null, tape(), el(".rows.scroll", { style: "min-height:0" },
         el(".row", null, el("span", { style: "width:6em" }, t("set.music")), slider("music")),
         el(".row", null, el("span", { style: "width:6em" }, t("set.sfx")), slider("sfx", () => audio.tally(4))),
-        el(".row", null, el("span", { style: "width:6em" }, t("set.quality")), seg([["auto", t("set.q.auto")], ["low", t("set.q.low")], ["medium", t("set.q.medium")], ["high", t("set.q.high")]], () => s.quality, (v) => { s.quality = v; app.applyQuality(); })),
+        el(".row", null, el("span", { style: "width:6em" }, t("set.quality")), quality),
+        el(".row.saver", null, el("span.grow", null, t("set.saver"), el("small.sub", null, t("set.saver.sub"))), seg([[true, t("set.on")], [false, t("set.off")]], () => !!s.saver, (v) => { s.saver = v; app.applyQuality(); quality.redraw(); lockQuality(); })),
         el(".row", null, el("span", { style: "width:6em" }, t("set.lang")), seg([["en", "English"], ["de", "Deutsch"]], () => getLang(), (v) => { s.lang = v; setLang(v); app.nav("settings", props, true); })),
         el(".row", null, el("span.grow", null, t("set.shake")), seg([[true, t("set.on")], [false, t("set.off")]], () => s.shake, (v) => (s.shake = v))),
         el(".row", null, el("span.grow", null, t("set.lefty")), seg([[true, t("set.on")], [false, t("set.off")]], () => s.lefty, (v) => (s.lefty = v))),
@@ -203,6 +209,7 @@ export function createScreens(app) {
   // ---------------------------------------------------------------- results
   /** r: the ride's result, b: what save.bookRide returned, ctx: { kind, routeId, ranks } */
   S.results = ({ r, b, ctx }) => {
+    finishThumbs();   // the parcels plop onto the pile as pictures
     const ok = r.why === "delivered" || (r.mode === "endless" && r.count > 0);
     const route = ctx.kind === "route" ? routeById(ctx.routeId) : null;
     const pile = el(".pile"), tally = el(".tally"), extras = el(".rows"), medals = el(".medals"), buttons = el(".footer", { style: "margin-top:.8em;visibility:hidden" });
@@ -286,7 +293,7 @@ export function createScreens(app) {
     return page;
   };
 
-  S.loading = () => el(".loading", null, el(".loadbox"), el("div", null, t("load.building")), el(".loadbar", null, el("i", { id: "loadbar" })));
+  S.loading = () => el(".loading", null, el(".loadbox"), el(".loadtext", null, t("load.building")), el(".loadbar", null, el("i", { id: "loadbar" })));
 
   function refreshCoins() { for (const n of document.querySelectorAll("[data-coins]")) n.textContent = save.data.coins; }
   return { S, refreshCoins };

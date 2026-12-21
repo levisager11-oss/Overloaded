@@ -532,6 +532,23 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     buildAll() { finishJob(); const n = lazy ? Math.min(nChunks, 8) : nChunks; for (let i = 0; i < n; i++) if (!chunks[i]) chunks[i] = buildChunk(i); },
     /** Builds one more piece; returns false when all are there. For a loading bar. */
     buildNext() { finishJob(); const n = lazy ? Math.min(nChunks, 8) : nChunks; for (let i = 0; i < n; i++) if (!chunks[i]) { chunks[i] = buildChunk(i); return i < n - 1; } return false; },
+    /** Builds on in order for about ms milliseconds, leaving a piece half done if need be (the
+     *  menu builds the rest of the district this way, so no picture waits for a whole piece).
+     *  Returns false when everything is there. */
+    buildSome(ms) {
+      const n = lazy ? Math.min(nChunks, 8) : nChunks, t0 = performance.now();
+      for (;;) {
+        if (!job) {
+          let i = 0;
+          while (i < n && chunks[i]) i++;
+          if (i >= n) return false;
+          job = { ci: i, it: chunkSteps(i) };
+        }
+        const r = job.it.next();
+        if (r.done) { chunks[job.ci] = r.value; job = null; }
+        if (performance.now() - t0 > ms) return true;
+      }
+    },
     progress() { const n = lazy ? Math.min(nChunks, 8) : nChunks; let c = 0; for (let i = 0; i < n; i++) if (chunks[i]) c++; return c / n; },
     dispose() {
       job = null;

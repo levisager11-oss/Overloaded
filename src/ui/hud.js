@@ -64,22 +64,26 @@ export function createHud(app) {
       const sec = Math.ceil(v.clock);
       if (sec !== last.sec) { n.time.textContent = formatClock(sec); n.clock.classList.toggle("low", sec <= 10 && v.state === "riding"); last.sec = sec; }
       if (n.hearts && v.hearts !== last.hearts) { [...n.hearts.children].forEach((h, i) => h.classList.toggle("off", i >= v.hearts)); last.hearts = v.hearts; }
-      n.progressBar.style.width = `${(v.progress * 100).toFixed(1)}%`;
+      // (styles are only written when they change: every write can make the browser lay the page out again)
+      const prog = `${(v.progress * 100).toFixed(1)}%`;
+      if (prog !== last.prog) { n.progressBar.style.width = prog; last.prog = prog; }
       // the spirit level: the bubble runs to the side the tower leans to
-      n.bubble.style.transform = `translateX(${(clamp(v.roll, -1, 1) * 46).toFixed(1)}%) scale(${(1 + v.lean * 0.25).toFixed(2)})`;
-      n.bubble.style.left = `${(50 + clamp(v.roll, -1, 1) * 40).toFixed(1)}%`;
+      const bub = `translateX(${(clamp(v.roll, -1, 1) * 46).toFixed(1)}%) scale(${(1 + v.lean * 0.25).toFixed(2)})`, left = `${(50 + clamp(v.roll, -1, 1) * 40).toFixed(1)}%`;
+      if (bub !== last.bub) { n.bubble.style.transform = bub; last.bub = bub; }
+      if (left !== last.left) { n.bubble.style.left = left; last.left = left; }
       const zone = v.lean > 0.8 ? 2 : v.lean > 0.55 ? 1 : 0;
       if (zone !== last.zone) { n.level.classList.toggle("warn", zone === 1); n.level.classList.toggle("danger", zone === 2); last.zone = zone; }
-      n.level.classList.toggle("hide", v.count === 0);
+      if ((v.count === 0) !== last.empty) { n.level.classList.toggle("hide", v.count === 0); last.empty = v.count === 0; }
       // low things ahead
       const g = v.gate && v.gate.duck && v.count + 1 > 0 ? v.gate : null, key = g ? (g.dist < 40 ? 1 : 0) : 0;
       if (key !== last.sign) { n.sign.classList.toggle("hide", !key); if (key) { n.signText.innerHTML = ICON.down + t("hud.duck"); } last.sign = key; }
       const strap = v.strap > 0;
       if (strap !== last.strapOn) { n.strapBar.classList.toggle("hide", !strap); last.strapOn = strap; }
-      if (strap) n.strap.style.width = `${(v.strap / 9) * 100}%`;
+      if (strap) { const sw = `${((v.strap / 9) * 100).toFixed(1)}%`; if (sw !== last.sw) { n.strap.style.width = sw; last.sw = sw; } }
       const w = Math.abs(v.wind) > 0.6 ? Math.sign(v.wind) : 0;
       if (w !== last.w) { n.wind.classList.toggle("hide", !w); n.wind.classList.toggle("l", w < 0); last.w = w; }
-      n.speed.style.opacity = clamp((v.speed / VMAX - 0.82) * 2.2, 0, 0.5).toFixed(2);
+      const op = clamp((v.speed / VMAX - 0.82) * 2.2, 0, 0.5).toFixed(2);
+      if (op !== last.op) { n.speed.style.opacity = op; last.op = op; }
     },
     toast(text, cls = "") {
       const n = nodes; if (!n) return;
