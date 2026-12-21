@@ -56,7 +56,16 @@ dev server port and route.
 - `src/render/`: Three.js: the toy city built from code (houses, props, parcels, the courier),
   lighting, shadows and the picture's finish (`engine.js`).
 - `src/game/`: a ride on screen (`session.js`), sound and music, saves, controls, texts (English
-  and German), Toki.
+  and German), Toki, and how often a picture is drawn (`pace.js`): menus and the results card 30
+  a second, a ride at the screen's rate but at most 60 on phones, a paused ride not at all, and
+  **Battery saver** (settings) 30 everywhere at the "Fast" picture (the picture choice is locked
+  meanwhile). The ride itself always steps at a fixed 60 a second (`DT` in `sim/run.js`), so the
+  drawing rate never changes what happens, also in races.
+- Start-up: `index.html` already holds the loading box; the fonts load while the first five
+  pieces of the district are built (the menu camera never sees further), the shaders are handed
+  to the driver early (`eng.warm`), the rest of the district is built a few milliseconds at a time
+  on the title (`world.buildSome`), and the parcel pictures (`ui/thumbs.js`) are made after the
+  title is up, never during a ride.
 - `src/ui/`: menus, HUD and results, plain DOM and CSS.
 - `src/net/` and `relay/`: online races. The relay is a Cloudflare Worker with one Durable Object
   per room (`relay/README.md`). Games from 2.0 connect with `&f=2`; a room only rides the newer

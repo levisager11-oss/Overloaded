@@ -157,9 +157,11 @@ export function createParticles(scene, max = 520) {
     confetti(x, y, z, n = 60, spread = 3) { const cols = [0xe8483f, 0xffd43b, 0x3fa7e8, 0x3ecf8e, 0xff7eb6, 0x8e6cf0, 0xffffff]; for (let i = 0; i < n; i++) spawn({ x: x + rnd(-spread, spread), y: y + rnd(0, 1.5), z: z + rnd(-spread, spread), vx: rnd(-2.5, 2.5), vy: rnd(3, 8), vz: rnd(-2.5, 2.5), g: 5, drag: 1.6, life: rnd(1.8, 3.4), s0: rnd(0.16, 0.3), s1: 0.14, color: cols[i % cols.length], square: true, floor: y - 0.4 }); },
     update(dt, camera, viewH) {
       mat.uniforms.scale.value = viewH / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      let any = false;
       for (let i = 0; i < max; i++) {
         const p = P[i];
         if (p.life <= 0) { size[i] = 0; continue; }
+        any = true;
         p.life -= dt;
         const k = Math.exp(-p.drag * dt);
         p.vx *= k; p.vz *= k; p.vy = p.vy * k - p.g * dt;
@@ -170,7 +172,9 @@ export function createParticles(scene, max = 520) {
         col[i * 4] = p.r; col[i * 4 + 1] = p.gc; col[i * 4 + 2] = p.b; col[i * 4 + 3] = p.sq + p.a * Math.min(1, (1 - u) * 3);
         size[i] = p.life > 0 ? p.s0 + (p.s1 - p.s0) * u : 0;
       }
-      geo.attributes.position.needsUpdate = geo.attributes.pcolor.needsUpdate = geo.attributes.psize.needsUpdate = true;
+      // nothing in the air (most of a ride): nothing to send to the graphics chip, nothing to draw
+      points.visible = any;
+      if (any) geo.attributes.position.needsUpdate = geo.attributes.pcolor.needsUpdate = geo.attributes.psize.needsUpdate = true;
     },
     dispose() { scene.remove(points); geo.dispose(); mat.dispose(); },
   };

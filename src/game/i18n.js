@@ -63,7 +63,7 @@ const EN = {
 
 const DE = {
   "title.tag": "Hoch stapeln. Sanft lenken. Nichts verlieren.",
-  "menu.play": "Losfahren", "menu.routes": "Routen", "menu.endless": "Endlosschicht", "menu.daily": "Tagesroute", "menu.online": "Rennen mit Freunden",
+  "menu.play": "Losfahren", "menu.routes": "Routen", "menu.endless": "Endlos\u00adschicht", "menu.daily": "Tagesroute", "menu.online": "Rennen mit Freunden",
   "menu.garage": "Garage", "menu.book": "Paketbuch", "menu.settings": "Einstellungen", "menu.back": "Zurück", "menu.level": "Stufe {n}",
   "menu.endless.sub": "Abliefern, neu stapeln, Uhr am Laufen halten", "menu.daily.sub": "Heute dieselbe Route für alle", "menu.online.sub": "Bis zu 8 Kuriere, eine Route",
   "menu.routes.sub": "Neun Viertel, je drei Medaillen",

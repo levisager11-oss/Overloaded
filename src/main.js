@@ -694,7 +694,7 @@ window.addEventListener("contextmenu", (e) => { if (e.target.tagName !== "INPUT"
       give: (ids) => { const st = G.ses.run.stack; for (const id of ids) addParcel(st, id); recompute(st); } });
   }
   if (DEV) {
-    window.__game = { G, app, eng, save, menu, nav, hud, menuFrame, FOCUS, setWorld, routeTrack, buildWorld, enterMenu, jump: (s, d = 0) => { placeBike(G.ses.run.bike, G.track, s, d); G.ses.run.lastS = s; },
+    window.__game = { G, app, eng, save, menu, nav, hud, jump: (s, d = 0) => { placeBike(G.ses.run.bike, G.track, s, d); G.ses.run.lastS = s; },
       // pictures for the store page: a tall stack that holds still (strapped down for a long time)
       give: (ids, steady = true) => { const st = G.ses.run.stack; for (const id of ids) addParcel(st, id); if (steady) { st.strap = 1e4; recompute(st); } } };
     const go = params.get("go");
