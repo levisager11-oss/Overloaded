@@ -7,10 +7,12 @@
   "controls_de": "Pfeiltasten oder A/D zum Lenken, Hoch/W/Shift zum Ducken, Runter/S/Leertaste zum Bremsen, B für die Klingel. Auf dem Handy: links ziehen zum Lenken, rechts die Knöpfe zum Bremsen und Ducken.",
   "category": "racing",
   "engine": "Three.js",
-  "version": "2.0.1",
-  "update_title": "New music for the new districts",
+  "version": "2.0.2",
+  "update_title": "Faster and smoother on phones",
   "notes": [
-    "Beach Boardwalk, Rainy Docks and Building Site now have their own bouncy ride music"
+    "Starts quicker and runs calmer on phones: menus and the pause screen use far less battery",
+    "New in the settings: Battery saver, for long rides on a phone (30 frames a second, less detail)",
+    "In Toki's small window every button now fits, and the results always show their buttons"
   ],
   "cover_image": "cover.jpg",
   "screenshots": [

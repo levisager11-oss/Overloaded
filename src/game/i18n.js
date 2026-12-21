@@ -36,6 +36,7 @@ const EN = {
   "p.pizza.sub": "Flat and wide", "p.plant.sub": "Tall and leafy", "p.melon.sub": "Heavy and round", "p.tank.sub": "It sloshes", "p.gnome.sub": "Breaks easily", "p.tv.sub": "Heavier than it looks", "p.cat.sub": "It moves when it wants",
   "p.cake.sub": "Three wobbly tiers", "p.balloons.sub": "Catches every gust", "p.tuba.sub": "Top-heavy", "p.jelly.sub": "Never stops wobbling", "p.anvil.sub": "Why would anyone post this?", "p.clock.sub": "Cuckoo!", "p.duck.sub": "Squeak", "p.disco.sub": "Shiny", "p.gold.sub": "Worth a lot",
   "set.title": "Settings", "set.music": "Music", "set.sfx": "Sounds", "set.quality": "Picture", "set.q.auto": "Auto", "set.q.low": "Fast", "set.q.medium": "Balanced", "set.q.high": "Pretty", "set.lang": "Language", "set.shake": "Camera shake", "set.lefty": "Buttons on the left",
+  "set.saver": "Battery saver", "set.saver.sub": "Calmer 30 frames a second and less detail, for long games on a phone.",
   "set.reset": "Erase progress", "set.reset.sure": "Really erase everything?", "set.on": "On", "set.off": "Off", "set.yes": "Erase", "set.no": "Keep",
   "net.title": "Race friends", "net.create": "Open a room", "net.join": "Join", "net.code": "Room code", "net.enter": "Type a code", "net.room": "Room", "net.you": "you", "net.host": "host", "net.start": "Start the race", "net.wait": "Waiting for the host…",
   "net.need": "Waiting for more couriers…", "net.route": "Route", "net.leave": "Leave", "net.connecting": "Connecting…", "net.full": "This room is full.", "net.none": "No room with this code.", "net.lost": "Connection lost.", "net.running": "This race has already started.", "net.old": "Please reload: the game was updated.",
@@ -62,7 +63,7 @@ const EN = {
 
 const DE = {
   "title.tag": "Hoch stapeln. Sanft lenken. Nichts verlieren.",
-  "menu.play": "Losfahren", "menu.routes": "Routen", "menu.endless": "Endlosschicht", "menu.daily": "Tagesroute", "menu.online": "Rennen mit Freunden",
+  "menu.play": "Losfahren", "menu.routes": "Routen", "menu.endless": "Endlos\u00adschicht", "menu.daily": "Tagesroute", "menu.online": "Rennen mit Freunden",
   "menu.garage": "Garage", "menu.book": "Paketbuch", "menu.settings": "Einstellungen", "menu.back": "Zurück", "menu.level": "Stufe {n}",
   "menu.endless.sub": "Abliefern, neu stapeln, Uhr am Laufen halten", "menu.daily.sub": "Heute dieselbe Route für alle", "menu.online.sub": "Bis zu 8 Kuriere, eine Route",
   "menu.routes.sub": "Neun Viertel, je drei Medaillen",
@@ -95,6 +96,7 @@ const DE = {
   "p.pizza.sub": "Flach und breit", "p.plant.sub": "Hoch und buschig", "p.melon.sub": "Schwer und rund", "p.tank.sub": "Es schwappt", "p.gnome.sub": "Geht leicht kaputt", "p.tv.sub": "Schwerer, als er aussieht", "p.cat.sub": "Bewegt sich, wann sie will",
   "p.cake.sub": "Drei wacklige Etagen", "p.balloons.sub": "Fängt jede Böe", "p.tuba.sub": "Kopflastig", "p.jelly.sub": "Hört nie auf zu wackeln", "p.anvil.sub": "Wer verschickt so etwas?", "p.clock.sub": "Kuckuck!", "p.duck.sub": "Quiek", "p.disco.sub": "Glänzt", "p.gold.sub": "Viel wert",
   "set.title": "Einstellungen", "set.music": "Musik", "set.sfx": "Geräusche", "set.quality": "Bild", "set.q.auto": "Auto", "set.q.low": "Schnell", "set.q.medium": "Ausgewogen", "set.q.high": "Schön", "set.lang": "Sprache", "set.shake": "Kamerawackeln", "set.lefty": "Knöpfe links",
+  "set.saver": "Akkusparmodus", "set.saver.sub": "Ruhigere 30 Bilder pro Sekunde und weniger Details, für lange Runden am Handy.",
   "set.reset": "Fortschritt löschen", "set.reset.sure": "Wirklich alles löschen?", "set.on": "An", "set.off": "Aus", "set.yes": "Löschen", "set.no": "Behalten",
   "net.title": "Rennen mit Freunden", "net.create": "Raum öffnen", "net.join": "Beitreten", "net.code": "Raumcode", "net.enter": "Code eingeben", "net.room": "Raum", "net.you": "du", "net.host": "Gastgeber", "net.start": "Rennen starten", "net.wait": "Warten auf den Gastgeber…",
   "net.need": "Warten auf weitere Kuriere…", "net.route": "Route", "net.leave": "Verlassen", "net.connecting": "Verbinden…", "net.full": "Dieser Raum ist voll.", "net.none": "Kein Raum mit diesem Code.", "net.lost": "Verbindung verloren.", "net.running": "Dieses Rennen läuft schon.", "net.old": "Bitte neu laden: Das Spiel wurde aktualisiert.",

@@ -25,9 +25,10 @@ import { input } from "./game/input.js";
 import { initLang, t, achName, achText, ACH } from "./game/i18n.js";
 import { createScreens } from "./ui/screens.js";
 import { createHud } from "./ui/hud.js";
-import { makeThumbs } from "./ui/thumbs.js";
+import { makeThumbs, startThumbs } from "./ui/thumbs.js";
 import { el, ICON, wait } from "./ui/dom.js";
 import { createNet } from "./net/client.js";
+import { LEVELS, pickQuality, targetFps, createPacer } from "./game/pace.js";
 import { clamp, damp, hashStr } from "./util.js";
 
 const canvas = document.getElementById("c"), ui = document.getElementById("ui"), fx = document.getElementById("fx");
@@ -48,23 +49,24 @@ function stat(name) { if (statSent.has(name) || REC) return; statSent.add(name);
 const FIRST_LISTS = new Set(["oldtown", "market", "park", "harbour", "hills", "night"]);
 
 // ------------------------------------------------------------------ picture quality
-const LEVELS = ["low", "medium", "high"];
+// the fonts are fetched while the city is built (they are needed for the title, not before)
+const fontsReady = Promise.all(["500", "600", "700", "800"].map((w) => document.fonts?.load(`${w} 1em "Baloo 2"`))).catch(() => {});
 function guessQuality() {
   const phone = matchMedia("(pointer: coarse)").matches, mem = navigator.deviceMemory || 8, cores = navigator.hardwareConcurrency || 8;
   if (phone) return mem <= 3 || cores <= 4 ? "low" : "medium";
   return cores <= 4 ? "medium" : "high";
 }
 const forcedQ = LEVELS.includes(params.get("q")) ? params.get("q") : null;
+/** The quality to draw at: battery saver always draws the cheapest and keeps the player's choice for later. */
 function wantedQuality() {
   const s = save.data.settings;
-  if (forcedQ) return forcedQ;
-  if (s.quality !== "auto") return s.quality;
-  return LEVELS.includes(s.autoQ) ? s.autoQ : guessQuality();
+  return pickQuality({ forced: forcedQ, saver: !!s.saver, setting: s.quality, autoQ: s.autoQ, guess: s.quality === "auto" && !LEVELS.includes(s.autoQ) ? guessQuality() : "medium" });
 }
 
 const eng = createEngine(canvas, wantedQuality());
 const mats = createMaterials();
-makeThumbs(mats);
+// the parcel pictures wait while a ride is on (finishThumbs makes the rest if the results need them)
+makeThumbs(mats, () => G.scene !== "ride" || G.shown || G.paused);
 
 // ------------------------------------------------------------------ state
 const G = {
@@ -79,6 +81,8 @@ const G = {
 const menu = { rider: null, sv: null, fake: null, look: null, t: 0, focus: "title", dist: 8, up: 2.4, lookY: 2, sx: 0, sy: 0, ang: 0.4, P: {} };
 
 // ------------------------------------------------------------------ the world
+/** Pieces of the district (40 m each) built before the title shows; the rest follow in the background. */
+const MENU_CHUNKS = 5;   // the menu camera sees at most pieces 0 to 4 (night, landscape); it used to wait for 6
 function setWorld(key, makeTrack, lazy = false) {
   if (G.worldKey === key && G.world) return;
   dropWorld();
@@ -182,16 +186,17 @@ function enterMenu() {
   audio.music("menu");
   backgroundBuild();
 }
-/** While the menu is open the rest of the district is built quietly, so "Ride!" starts at once. */
+/** While the menu is open the rest of the district is built quietly, so "Ride!" starts at once:
+ *  a few milliseconds at a time (a piece may take several pictures), so the menu never stalls. */
 async function backgroundBuild() {
   if (G.building) return;
   G.building = true;
   const w = G.world;
-  await buildWorld(Math.min(1, 6 / w.chunks.length));
+  await buildWorld(Math.min(1, MENU_CHUNKS / w.chunks.length));
   while (G.scene === "menu" && G.world === w && w.progress() < 1) {
-    await wait(140);
+    await wait(60);
     if (G.scene !== "menu" || G.world !== w || G.busy) break;
-    w.buildNext();
+    w.buildSome(6);
   }
   G.building = false;
   if (G.scene === "menu" && G.world !== w && G.world) backgroundBuild();
@@ -371,7 +376,8 @@ function rideFrame(dt, now) {
     if (!G.shown && G.done > delay && (!race || race.results || !app.net.on || G.done > 45)) showResults();
   }
   // "auto" picture quality steps down when the phone can't keep up
-  if (!counting && !G.done && !G.paused && !forcedQ && save.data.settings.quality === "auto") {
+  // (not with battery saver: that draws the cheapest anyway, and the player's own setting is kept)
+  if (!counting && !G.done && !G.paused && !forcedQ && save.data.settings.quality === "auto" && !save.data.settings.saver) {
     G.frames++; G.frameT += dt;
     if (G.frameT > 4) {
       const avg = G.frameT / G.frames, i = LEVELS.indexOf(eng.quality.name);
@@ -529,6 +535,7 @@ app.daily = () => dailyPlan();
 app.applyQuality = () => {
   const q = wantedQuality();
   if (q !== eng.quality.name) eng.setQuality(q);
+  redraw = true;
 };
 app.reload = () => { setTimeout(() => location.reload(), 250); };
 app.checkAch = () => checkAch(null, null, null);
@@ -630,11 +637,21 @@ toki.onName((n) => { if (typeof n === "string" && n.trim()) tokiName = n.trim().
 toki.onHost(() => { if (!net.room) { if (G.scene === "menu") nav("online", {}, true); net.create(); } });
 
 // ------------------------------------------------------------------ the picture loop
+// How often a picture is drawn (game/pace.js): menus and the results card at 30 a second, a ride
+// at the screen's rate (at most 60 on phones), everything at 30 with battery saver. A paused ride
+// stands still: its last picture stays on screen until something changes. The ride itself always
+// steps at 60 a second (session.js), so this never changes what happens in it.
+const pacer = createPacer(), coarse = matchMedia("(pointer: coarse)");
+let redraw = true;
 function frame(now) {
   requestAnimationFrame(frame);
+  const resized = eng.resize(), force = redraw || resized;
+  if (!force && G.scene === "ride" && G.paused && !G.race) { frame.last = now; return; }
+  const fps = targetFps({ menu: G.scene === "menu" || G.shown, saver: !!save.data.settings.saver, phone: coarse.matches, rec: REC });
+  if (!pacer.ready(now, fps) && !force) return;
+  redraw = false;
   const dt = clamp((now - frame.last) / 1000, 0.001, 0.1);
   frame.last = now;
-  eng.resize();
   if (G.scene === "menu") menuFrame(dt);
   else if (G.scene === "ride" && G.ses) { rideFrame(dt, now); for (let i = 1; i < TURBO && G.ses; i++) rideFrame(dt, now); }
   if (G.scene !== "boot") eng.render(G.paused && !G.race ? 0 : dt);
@@ -647,15 +664,20 @@ window.addEventListener("contextmenu", (e) => { if (e.target.tagName !== "INPUT"
 
 // ------------------------------------------------------------------ start
 (async () => {
-  const loading = S.loading();
-  fx.append(loading);
+  // index.html already shows the loading box (so a phone sees something at once); it gets its words here
+  const loading = document.querySelector("#fx .loading") || fx.appendChild(S.loading());
+  loading.querySelector(".loadtext")?.replaceChildren(t("load.building"));
   const bar = loading.querySelector("#loadbar");
-  await document.fonts?.ready.catch(() => {});
   const id = routeOpen(ROUTES.findIndex((r) => r.id === save.data.last.route)) ? save.data.last.route : "oldtown";
   setWorld(`route:${id}`, () => routeTrack(id));
-  const part = Math.min(1, 6 / G.world.chunks.length);
+  const part = Math.min(1, MENU_CHUNKS / G.world.chunks.length);
+  G.world.buildNext();
+  eng.warm();   // the shaders compile while the rest is built
   await buildWorld(part, (p) => { bar.style.width = `${Math.round((p / part) * 100)}%`; });
+  await fontsReady;
+  await document.fonts?.ready.catch(() => {});
   enterMenu();
+  eng.warm();   // the courier
   const code = toki.roomFromAddress();
   nav(code ? "online" : "title", code ? { code } : {});
   menuFrame(0.016);
@@ -664,6 +686,7 @@ window.addEventListener("contextmenu", (e) => { if (e.target.tagName !== "INPUT"
   loading.remove();
   window.__ready = true;
   stat("game-start");
+  setTimeout(startThumbs, 1500);
   if (REC) {
     const m = await import("./record.js");
     m.seedRandom();

@@ -97,6 +97,8 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .center { flex: 1; display: grid; place-items: center; min-height: 0; } .center > .label { width: min(30em, 100%); max-height: 100%; display: flex; flex-direction: column; }
 .rows { display: flex; flex-direction: column; gap: .7em; } .row { display: flex; align-items: center; gap: .7em; } .row .grow { flex: 1; min-width: 0; }
 .seg { display: inline-flex; background: rgba(43, 42, 58, .1); border-radius: .8em; padding: .2em; gap: .2em; flex-wrap: wrap; } .seg button { padding: .25em .8em .32em; border-radius: .65em; font-weight: 800; } .seg button.on { background: var(--ink); color: #fff; }
+.seg.locked { opacity: .45; filter: grayscale(1); } .seg.locked button { cursor: default; }
+.row.saver .grow small { display: block; font-size: .8em; line-height: 1.2; margin-top: .1em; }
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: .7em; border-radius: 1em; background: rgba(43, 42, 58, .15); outline: none; touch-action: pan-x; }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 1.7em; height: 1.7em; border-radius: 50%; background: var(--sun); box-shadow: 0 .2em 0 var(--sun-d); border: 0; }
 input[type=range]::-moz-range-thumb { width: 1.7em; height: 1.7em; border-radius: 50%; background: var(--sun); box-shadow: 0 .2em 0 var(--sun-d); border: 0; }
@@ -184,12 +186,23 @@ input.name { font: inherit; font-weight: 700; border: .1em solid rgba(43, 42, 58
 .loadbar { width: min(16em, 70vw); height: .8em; border-radius: 1em; background: rgba(255, 255, 255, .35); overflow: hidden; } .loadbar i { display: block; height: 100%; width: 0; background: #fff; border-radius: 1em; transition: width .2s; }
 @media (max-height: 430px) and (orientation: landscape) { :root { --u: clamp(10px, 3.3vmin, 16px); } .title .tag { display: none; } }
 /* Toki's small box on a phone: shorter mode cards, only the main one keeps its line */
-@media (max-height: 480px) and (max-width: 560px) { .title .mode:not(.main) .sub, .allroutes .sub { display: none; } .title .mode .h2 { font-size: .9em; overflow-wrap: anywhere; } .coach { top: calc(var(--sat) + 4.4em); } .coach b { font-size: .95em; } }
+@media (max-height: 480px) and (max-width: 560px) { .title .mode:not(.main) .sub, .allroutes .sub { display: none; } .title .mode .h2 { font-size: .9em; overflow-wrap: anywhere; hyphens: manual; } .coach { top: calc(var(--sat) + 4.4em); } .coach b { font-size: .95em; }
+  /* level and coins may wrap beside the logo, so the round buttons stay on screen */
+  .title .side { min-width: 0; } .title .side .row.drop { flex-wrap: wrap; justify-content: flex-end; }
+  /* the results card's buttons fit on one line */
+  .results .footer .btn { font-size: .95em; padding: .3em .8em .4em; }
+  /* the achievement note sits over the courier, beside the results card */
+  .ach { font-size: .85em; max-width: min(92vw, 15em); } }
+@media (max-height: 480px) and (max-width: 560px) and (min-aspect-ratio: 6/5) { .ach { left: 24%; } }
+/* the narrowest box (320 wide): a shorter level bar and smaller round buttons beside the logo */
+@media (max-height: 480px) and (max-width: 360px) { .title .side { gap: .45em; } .title .side .row.drop { gap: .35em; } .title .side .xp { width: 4.5em; } .title .side .btn.round { width: 2.45em; min-width: 2.45em; height: 2.45em; } }
 /* short screens (a phone on its side): a compact results card */
 @media (max-height: 460px) {
   .results .label { padding-top: .9em; } .results .bigstamp { font-size: 1.55em; } .results .medals .star { width: 2.1em; height: 2.1em; }
   .results .pile { min-height: 2em; margin: .3em 0; } .results .pile img, .results .pile .ph { width: 1.9em; height: 1.9em; }
   .results .tally { gap: 0 1em; } .results .tally .total { font-size: 1.25em; } .results .rows { gap: .35em; } .results .footer { margin-top: .5em !important; }
+  /* the card scrolls when it is taller than the screen: its buttons stay in sight at its foot */
+  .results .footer { position: sticky; bottom: -.9em; z-index: 1; margin: .5em -.6em -.9em !important; padding: .45em .6em .9em; background: var(--paper); border-radius: 0 0 1em 1em; box-shadow: 0 -.5em .6em -.4em rgba(43, 42, 58, .18); }
 }
 
 .still, .still * { animation-duration: 0s !important; animation-delay: 0s !important; }

@@ -19,7 +19,7 @@ const fresh = () => ({
   ach: {},                         // achievement id → true
   totals: { rides: 0, delivered: 0, cm: 0, dropped: 0, crashes: 0, ducks: 0, races: 0, wins: 0 },
   bestCm: 0,
-  settings: { music: 0.6, sfx: 0.8, quality: "auto", lang: "", shake: true, lefty: false },
+  settings: { music: 0.6, sfx: 0.8, quality: "auto", lang: "", shake: true, lefty: false, saver: false },
   hints: {},
   last: { route: "oldtown" },
 });

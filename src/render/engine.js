@@ -263,9 +263,10 @@ export function createEngine(canvas, qualityName = "medium") {
     eng.resize(true);
   };
 
+  /** Follows the canvas's size; true when it changed (the picture was cleared then). */
   eng.resize = (force) => {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
-    if (!force && w === eng.w && h === eng.h) return;
+    if (!force && w === eng.w && h === eng.h) return false;
     eng.w = w; eng.h = h; eng.portrait = h > w;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
@@ -275,6 +276,7 @@ export function createEngine(canvas, qualityName = "medium") {
       eng.composer.setSize(w, h);
       eng.finish.uniforms.res.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
     }
+    return true;
   };
 
   /** Keeps sky and shadows centred on what the player looks at. */
@@ -292,6 +294,17 @@ export function createEngine(canvas, qualityName = "medium") {
       sun.position.set(x + dirV.x * 110, y + dirV.y * 110, z + dirV.z * 110);
     }
     sun.target.updateMatrixWorld();
+  };
+
+  /** Hands every material in the scene to the graphics driver now, so it compiles them while the
+   *  city is still being built instead of holding up the first picture. */
+  eng.warm = () => {
+    const was = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(eng.composer ? eng.composer.renderTarget1 : null);   // "high" draws into the finish pass first
+      renderer.compile(scene, camera);
+    } catch { /* the first picture compiles them then */ }
+    renderer.setRenderTarget(was);
   };
 
   eng.render = (dt = 0.016) => {
