@@ -564,4 +564,3 @@ function neon(B, r, x, y, z, w, c1, c2) {
 }
 
 export { PAL, NEON, WARM, AWNINGS, LEAFS, FLOWERS, IRON, blooms, pot, awning, crateOfFruit, win };
-export const mixc = mix;
