@@ -84,7 +84,9 @@ export function fitPart(id) {
 }
 
 // ---- shop
-export const owns = (kind, id) => data.owned[kind]?.includes(id);
+/** Free things (how the courier looks, the first colours) belong to everyone. */
+const free = (it) => !!it && it.price === 0 && !it.need;
+export const owns = (kind, id) => free(SHOP[kind]?.[id]) || !!data.owned[kind]?.includes(id);
 export function canGet(kind, id) {
   const it = SHOP[kind][id];
   if (it.need === "gold6") return allGold();
@@ -95,11 +97,11 @@ export function buy(kind, id) {
   if (!canGet(kind, id)) return false;
   const it = SHOP[kind][id];
   if (!it.need) data.coins -= it.price;
-  data.owned[kind].push(id);
+  (data.owned[kind] ??= []).push(id);
   save.write();
   return true;
 }
-export function wear(kind, id) { if (!owns(kind, id)) return; data.look[kind] = id; save.write(); }
+export function wear(kind, id) { if (!owns(kind, id) || !(kind in data.look)) return; data.look[kind] = id; save.write(); }
 
 /**
  * Books a finished ride. Returns what changed, for the results screen:

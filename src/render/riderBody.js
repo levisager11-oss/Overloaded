@@ -1,14 +1,17 @@
-// The courier: a toy figure with a round head, a face that can smile, grit its teeth, squint and
-// gasp, a jersey with a number on the back, a rack worn on the back, and (on the tandem) a dog.
-// The body is one skinned mesh: every part follows one bone (thighs, arms, hands, feet ...).
+// The courier's body: clothes in six cuts, arms and legs in one piece that bend softly at the elbow and
+// the knee, hands that hold the bars, shoes, the rack worn on the back, and (on the tandem) a dog.
+// The body is one skinned mesh; every part follows one bone or goes over from one to the next.
 import * as THREE from "three";
-import { Builder, G, tint, mix } from "./builder.js";
-import { SkinBuilder, capGeo, halfDisc, latheGeo, tubeGeo, slabGeo, bandGeo } from "./riderKit.js";
+import { G, KIND as K, tint, mix } from "./builder.js";
+import { SkinBuilder, tubeGeo, slabGeo, strand, loft } from "./riderKit.js";
+import { SKINS } from "../data/bikes.js";
+export { headGeometry, propellerGeometry, FACE } from "./riderHead.js";
 
-export const SKIN = 0xf2c8a2, HAIR = 0x7a4b2e, SHORTS = 0x39405a, WHITE = 0xfbfaf6, STRAP = 0x3a3f52, BUCKLE = 0xf2c14e;
-const EYE = 0x2a2633, MOUTH = 0x8f3d40, TONGUE = 0xff8f8f, BROW = 0x5a3a26, BLUSH = 0xf5a08c, METAL = 0xcfd6e0, DARK = 0x3a3f52, WOOD = 0xd9a467;
+export const WHITE = 0xfbfaf6, STRAP = 0x4a3a34, BUCKLE = 0xe8b545;
+const TONGUE = 0xff8f8f, BLUSH = 0xf5a08c, METAL = 0xb9c2ce, DARK = 0x3a3f52, WOOD = 0xc98f55;
 const PI = Math.PI;
 const lum = (c) => (((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.55 + (c & 255) * 0.15) / 255;
+const sm = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 
 // Sizes of the figure (metres).
 export const BODY = {
@@ -25,6 +28,10 @@ export const BODY = {
 // Bones of the body mesh.
 export const B = { pelvis: 0, torso: 1, thighL: 2, thighR: 3, shinL: 4, shinR: 5, footL: 6, footR: 7, upperL: 8, upperR: 9, foreL: 10, foreR: 11, handL: 12, handR: 13, rack: 14, strapL: 15, strapR: 16, spareL: 17, spareR: 18, dog: 19, dogHead: 20, dogEarL: 21, dogEarR: 22, dogTail: 23, dogTongue: 24 };
 export const BONES = 25;
+/** Where each bone sits in the parts as they are built: forearms and shins go on where the upper part ends. */
+export function boneRest(legK = 1) {
+  return Array.from({ length: BONES }, (_, i) => new THREE.Matrix4().makeTranslation(0, i === B.foreL || i === B.foreR ? -BODY.upper : i === B.shinL || i === B.shinR ? -BODY.thigh * legK : 0, 0));
+}
 
 /** The accent colour that goes with a jersey (stripes, collar, hems). */
 export function accentFor(jersey, paint) {
@@ -32,76 +39,135 @@ export function accentFor(jersey, paint) {
   return WHITE;
 }
 
+/** How each cut is made: bulk (how far it stands off the body), sleeves to the wrist, trousers and their colour. */
+const CUT = {
+  jersey: { bulk: 1, long: false, legs: "shorts", cloth: 0x3d4460 },
+  hoodie: { bulk: 1.09, long: true, legs: "cuffed", cloth: 0x4a5f82 },
+  puffer: { bulk: 1.17, long: true, legs: "cuffed", cloth: 0x54504c },
+  rain: { bulk: 1.09, long: true, legs: "long", cloth: 0x3f4a4c },
+  knit: { bulk: 1.08, long: true, legs: "cuffed", cloth: 0x7a5a3f },
+  vest: { bulk: 1.03, long: true, legs: "long", cloth: 0x4b4a5a },
+};
+
 /** The body: torso, limbs, hands, shoes; the rack on the back; the dog. Returns a SkinBuilder. */
-export function bodyParts({ jersey, paint, shelfY, shelfZ, legK = 1, number = 1, dog = false, spare = false }) {
-  const b = new SkinBuilder();
-  const acc = accentFor(jersey, paint), jd = tint(jersey, -0.18);
-  // ---- pelvis: the seat of the shorts
+export function bodyParts({ jersey, paint, look, shelfY, shelfZ, legK = 1, number = 1, dog = false, spare = false }) {
+  const b = new SkinBuilder(), cut = CUT[look.wear] ?? CUT.jersey, wear = look.wear, skin = SKINS[look.skin].hex;
+  const acc = accentFor(jersey, paint), jd = tint(jersey, -0.2), Q = cut.bulk, cloth = cut.cloth;
+  // ---- pelvis: the seat of the trousers
   b.bone(B.pelvis);
-  b.add(G.sphere(1, 12, 8), SHORTS, { y: 0.0, z: -0.012, sx: 0.162, sy: 0.11, sz: 0.15, ao: 0.3 });
-  for (const s of [-1, 1]) b.add(G.sphere(1, 10, 7), SHORTS, { x: s * 0.094, y: -0.012, z: 0.022, s: 0.088, ao: 0.1 });
+  b.add(G.sphere(1, 22, 14), cloth, { y: 0.0, z: -0.012, sx: 0.164, sy: 0.112, sz: 0.152, ao: 0.3, k: K.cloth });
+  for (const s of [-1, 1]) b.add(G.sphere(1, 16, 12), cloth, { x: s * 0.094, y: -0.012, z: 0.022, s: 0.0905, ao: 0.1, k: K.cloth });
 
-  // ---- torso (jersey, collar, harness)
+  // ---- torso
   b.bone(B.torso);
-  const prof = [[0.0, -0.03], [0.12, -0.025], [0.148, 0.0], [0.158, 0.06], [0.166, 0.13], [0.176, 0.21], [0.183, 0.28], [0.182, 0.33], [0.172, 0.38], [0.15, 0.42], [0.11, 0.45], [0.06, 0.47], [0.0, 0.475]];
+  const prof = [[0.0, -0.03], [0.12, -0.025], [0.148, 0.0], [0.156, 0.06], [0.163, 0.13], [0.175, 0.21], [0.183, 0.28], [0.182, 0.33], [0.17, 0.38], [0.146, 0.42], [0.106, 0.45], [0.06, 0.47], [0.0, 0.475]];
   const rAt = (y) => { for (let i = 1; i < prof.length; i++) if (prof[i][1] >= y) { const [r0, y0] = prof[i - 1], [r1, y1] = prof[i]; return r0 + (r1 - r0) * (y - y0) / (y1 - y0); } return 0; };
-  const SX = 1.07, SZ = 0.8;
-  b.add(latheGeo("torso", prof, 20), jersey, { sx: SX, sz: SZ, ao: 0.28 });
-  // chest band, a pin stripe, the hem
-  b.add(G.cyl(rAt(0.29) + 0.002, rAt(0.23) + 0.002, 0.06, 20, true), acc, { y: 0.26, sx: SX, sz: SZ, ao: 0 });
-  b.add(G.cyl(rAt(0.31) + 0.0025, rAt(0.3) + 0.0025, 0.01, 20, true), jd, { y: 0.305, sx: SX, sz: SZ, ao: 0 });
-  b.add(G.cyl(rAt(0.03) + 0.006, rAt(0.0) + 0.008, 0.04, 20, true), jd, { y: 0.015, sx: SX, sz: SZ, ao: 0 });
-  // shoulders, collar and zip
-  for (const s of [-1, 1]) b.add(G.sphere(0.071, 10, 7), jersey, { x: s * BODY.shoulder[0], y: BODY.shoulder[1], z: 0, ao: 0.05 });
-  b.add(G.torus(0.068, 0.02, 5, 16), acc, { y: 0.455, z: 0.006, rx: PI / 2, sx: 1.08, sy: 0.92, ao: 0 });
-  b.add(tubeGeo("zip", [[0, 0.06, 0.8 * 0.159 + 0.003], [0, 0.2, 0.8 * 0.174 + 0.003], [0, 0.32, 0.8 * 0.182 + 0.003], [0, 0.4, 0.8 * 0.164 + 0.002], [0, 0.445, 0.8 * 0.115 + 0.004]], 0.0042, 10, 3), jd, { ao: 0 });
-  b.add(G.hard(0.012, 0.024, 0.008), METAL, { y: 0.425, z: 0.8 * 0.155 + 0.008, ao: 0 });
-  // the number on the back, readable from behind (its right is the bike's -x)
-  b.add(G.sphere(1, 12, 5), WHITE, { y: 0.35, z: -0.8 * 0.182 + 0.006, sx: 0.072, sy: 0.068, sz: 0.012, ao: 0 });
-  digit(b, number, 0, 0.35, -0.8 * 0.182 - 0.006, 0.07, lum(jersey) > 0.8 ? acc : jersey);
-  // padded shoulder straps over the jersey, a chest strap, a hip belt, buckles
-  const strapPath = [[0, 0.11, 0.125], [0, 0.25, 0.139], [0, 0.35, 0.139], [0, 0.42, 0.108], [0, 0.456, 0.058], [0, 0.472, 0.0], [0, 0.456, -0.058], [0, 0.42, -0.108], [0, 0.35, -0.138], [0, 0.25, -0.137], [0, 0.17, -0.128]];
+  const SX = 1.07, SZ = 0.8, cuts = [], N = 40;
+  const puff = wear === "puffer", hem = wear === "rain" ? -0.13 : wear === "jersey" || wear === "vest" ? -0.012 : -0.035;
+  for (let i = 0; i <= N; i++) { // the cut, from the hem up to the collar
+    const y = hem + (0.468 - hem) * (i / N), base = rAt(Math.max(0.0, y)); let r = base * Q;
+    if (puff) r = base * (Q - 0.075 + 0.085 * Math.sqrt(Math.abs(Math.sin(((y + 0.035) / 0.078) * PI))));
+    if (wear === "rain" && y < 0.12) r += (0.12 - y) * 0.42;
+    if (wear === "hoodie" || wear === "knit") r += 0.012 * Math.exp(-(((y - 0.035) / 0.03) ** 2));
+    cuts.push([r, y]);
+  }
+  cuts.unshift([cuts[0][0] - 0.016, hem + 0.012]); cuts.push([0, 0.472]);
+  const TW = wear === "rain" || puff ? K.rubber : K.cloth, main = wear === "vest" ? 0xf6f1e6 : jersey;
+  const zig = (x, y, z) => { const a = Math.atan2(x, z), t = (((a * 8) / PI + 80) % 1), u = Math.abs(t - 0.5) * 2; if (y > 0.3 && y < 0.335) return acc; if (y > 0.2 && y < 0.285) return (y - 0.2) / 0.085 > u * 0.75 + 0.02 && (y - 0.2) / 0.085 < u * 0.75 + 0.42 ? acc : jd; if (y > 0.155 && y < 0.175) return acc; return jersey; };
+  b.add(G.lathe(`cut${wear}`, cuts, wear === "knit" ? 72 : 40), main, { sx: SX, sz: SZ, ao: 0.25, k: TW, paint: wear === "knit" ? zig : undefined });
+  b.add(G.lathe("belly", [[0, -0.03], [0.12, -0.025], [0.148, 0], [0.15, 0.05]], 28), cloth, { sx: SX, sz: SZ, ao: 0, k: K.cloth });
+  const front = (y) => rAt(y) * SZ * (puff ? Q + 0.0 : Q), ring = (y, h, c, off = 0.003, k = K.cloth) => b.add(G.cyl(rAt(y + h / 2) * Q + off, rAt(y - h / 2) * Q + off, h, 40, true), c, { y, sx: SX, sz: SZ, ao: 0, k });
+  // shoulders under the sleeves
+  for (const s of [-1, 1]) b.add(G.sphere(0.069 * (0.6 + 0.4 * Q) * (puff ? 1.1 : 1), 18, 12), wear === "vest" ? main : jersey, { x: s * (BODY.shoulder[0] - 0.012), y: BODY.shoulder[1], z: 0, ao: 0.05, k: TW });
+  if (wear === "jersey") {
+    ring(0.265, 0.062, acc); ring(0.31, 0.009, jd); ring(0.012, 0.03, jd, 0.004);
+    b.add(G.lathe("collar", [[0.074, 0.435], [0.082, 0.45], [0.078, 0.482], [0.07, 0.486], [0.064, 0.47]], 28), acc, { z: 0.006, sz: 0.95, ao: 0, k: K.cloth });
+    zip(b, front, 0.05, 0.44, jd);
+    for (const s of [-1, 0, 1]) b.add(G.box(0.082, 0.085, 0.016, 0.006), jd, { x: s * 0.086, y: 0.05, z: -front(0.05) + 0.004 + Math.abs(s) * 0.022, ry: s * 0.42, ao: 0.1, k: K.cloth }); // pockets
+  } else if (wear === "hoodie") {
+    b.add(slabGeo("kanga", [[-0.105, 0], [0.105, 0], [0.105, 0.05], [0.068, 0.105], [-0.068, 0.105], [-0.105, 0.05]], 0.02, 0.007), tint(jersey, -0.07), { y: 0.045, z: front(0.09) + 0.0, ao: 0.1, k: K.cloth });
+    // the hood lies on the back, its edge round the neck
+    b.add(G.lump(3, 3, 0.05), jersey, { y: 0.44, z: -0.105, sx: 0.135, sy: 0.075, sz: 0.09, rx: -0.45, ao: 0.2, k: K.cloth }); b.add(G.torus(0.094, 0.034, 10, 32), tint(jersey, -0.08), { y: 0.452, z: -0.012, rx: PI / 2 - 0.28, sx: 1.08, ao: 0, k: K.cloth });
+    for (const s of [-1, 1]) { b.add(strand([[s * 0.035, 0.44, front(0.44) + 0.045], [s * 0.04, 0.38, front(0.38) + 0.012], [s * 0.042, 0.3, front(0.3) + 0.008]], 0.0042, 0.0042, { seg: 8, rs: 6 }), WHITE, { ao: 0 }); b.add(G.cyl(0.0055, 0.0055, 0.018, 8), METAL, { x: s * 0.042, y: 0.293, z: front(0.3) + 0.008, ao: 0 }); }
+    b.add(G.box(0.07, 0.05, 0.01, 0.004), acc, { x: 0, y: 0.23, z: front(0.23) + 0.001, ao: 0, k: K.cloth }); digit(b, number, 0, 0.23, front(0.23) + 0.008, 0.032, jersey, -1);
+  } else if (puff) {
+    b.add(G.lathe("puffcollar", [[0.085, 0.42], [0.112, 0.435], [0.118, 0.46], [0.108, 0.478], [0.114, 0.5], [0.1, 0.516], [0.08, 0.51], [0.07, 0.47]], 32), jersey, { z: 0.004, sz: 0.95, ao: 0, k: K.rubber });
+    zip(b, (y) => front(y) + 0.004, -0.02, 0.45, DARK); for (const s of [-1, 1]) b.add(G.box(0.05, 0.012, 0.012, 0.004), acc, { x: s * 0.1, y: 0.09, z: front(0.09) + 0.0, rz: s * 0.5, ry: s * 0.5, ao: 0 });
+  } else if (wear === "rain") {
+    flapOn(b, front, tint(jersey, -0.07));
+    for (let i = 0; i < 4; i++) { const y = 0.36 - i * 0.105; b.add(G.cyl(0.0125, 0.0125, 0.008, 16), BUCKLE, { x: 0, y, z: front(y) + 0.015 + Math.max(0, 0.12 - y) * 0.33, rx: PI / 2, ao: 0, k: K.rubber }); }
+    b.add(G.lump(2, 3, 0.04), jersey, { y: 0.45, z: -0.1, sx: 0.125, sy: 0.07, sz: 0.085, rx: -0.45, ao: 0.2, k: K.rubber }); b.add(G.torus(0.09, 0.03, 10, 32), tint(jersey, -0.08), { y: 0.455, z: -0.008, rx: PI / 2 - 0.22, sx: 1.08, ao: 0, k: K.rubber });
+    for (const s of [-1, 1]) b.add(G.box(0.075, 0.022, 0.012, 0.005), tint(jersey, -0.12), { x: s * 0.105, y: 0.085, z: front(0.085) - 0.004, ry: s * 0.55, ao: 0, k: K.rubber });
+    b.add(G.torus((rAt(0) * Q + 0.105) , 0.004, 5, 44), acc, { y: -0.105, rx: PI / 2, sx: SX, sy: SZ, ao: 0 });
+  } else if (wear === "knit") {
+    b.add(G.lathe("roll", [[0.07, 0.43], [0.092, 0.44], [0.098, 0.465], [0.09, 0.49], [0.072, 0.492], [0.064, 0.47]], 32), acc, { z: 0.004, sz: 0.95, ao: 0, k: K.cloth }); b.add(G.torus(0.158 * Q, 0.014, 9, 40), jd, { y: -0.018, rx: PI / 2, sx: SX, sy: SZ, sz: 1.8, ao: 0, k: K.cloth });
+  } else { // waistcoat over a shirt, with a bow tie
+    const v = cuts.slice(1, -9).map(([r, y]) => [r + 0.008, y]); v.unshift([v[0][0] - 0.02, v[0][1] + 0.01]);
+    b.add(waistcoat(v), jersey, { sx: SX, sz: SZ, ao: 0.15, k: K.cloth });
+    for (const s of [-1, 1]) { b.add(strand([[s * 0.13, 0.432, 0.03], [s * 0.095, 0.36, front(0.36) + 0.002], [s * 0.012, 0.225, front(0.225) + 0.012]], 0.019, 0.007, { seg: 10, rs: 8 }), jd, { ao: 0, k: K.cloth }); b.add(G.box(0.05, 0.014, 0.01, 0.004), jd, { x: s * 0.09, y: 0.105, z: front(0.1) - 0.002, ry: s * 0.5, ao: 0, k: K.cloth }); }
+    for (let i = 0; i < 4; i++) { const y = 0.195 - i * 0.05; b.add(G.sphere(1, 12, 8), BUCKLE, { x: 0, y, z: front(y) + 0.013, sx: 0.0095, sy: 0.0095, sz: 0.005, ao: 0, k: K.rubber }); }
+    b.add(G.lathe("shirtcollar", [[0.07, 0.43], [0.09, 0.442], [0.084, 0.482], [0.074, 0.485], [0.066, 0.47]], 28), 0xfffaf0, { z: 0.006, sz: 0.95, ao: 0, k: K.cloth });
+    for (const s of [-1, 1]) b.add(G.lump(1, 2, 0.05), paint, { x: s * 0.034, y: 0.432, z: front(0.43) + 0.052, sx: 0.034, sy: 0.022, sz: 0.013, rz: s * 0.15, ao: 0.1, k: K.cloth }); b.add(G.sphere(0.0125, 10, 8), tint(paint, -0.15), { y: 0.432, z: front(0.43) + 0.056, ao: 0, k: K.cloth });
+  }
+  // the number on the back, readable from behind
+  const zb = -front(0.34); b.add(G.sphere(1, 24, 8), WHITE, { y: 0.345, z: zb + 0.004, sx: 0.068, sy: 0.064, sz: 0.012 + (puff ? 0.008 : 0), ao: 0, k: K.cloth });
+  digit(b, number, 0, 0.345, zb - 0.008 - (puff ? 0.008 : 0), 0.068, lum(jersey) > 0.8 ? acc : jersey);
+  // leather shoulder straps, a chest strap, a hip belt, buckles
+  const off = (Q - 1) * 0.14 + 0.002, zf = (y, z) => z + Math.sign(z) * off, path = [[0.11, 0.125], [0.18, 0.136], [0.25, 0.1425], [0.35, 0.14], [0.42, 0.11], [0.456, 0.06], [0.47, 0.0], [0.456, -0.06], [0.42, -0.11], [0.35, -0.14], [0.25, -0.139], [0.17, -0.13]].map(([y, z]) => [0, y + (y > 0.4 ? off * 0.9 : 0), zf(y, z)]);
   for (const s of [-1, 1]) {
-    b.add(tubeGeo("strap", strapPath, 0.0135, 18, 5), STRAP, { x: s * 0.105, sx: 1.9, ao: 0 });
-    b.add(tubeGeo("strapline", strapPath.slice(0, 5), 0.0042, 10, 3), 0xd8dde6, { x: s * 0.105, ao: 0 });
+    b.add(strand(path.map(([, y, z]) => [s * 0.105, y, z]), 0.0225, 0.0085, { seg: 30, rs: 8, out: (p) => new THREE.Vector3(0, p.y - 0.25, p.z * 2.2) }), STRAP, { ao: 0, k: K.rubber });
+    for (const q of [-1, 1]) b.add(strand(path.map(([, y, z]) => [s * 0.105 + q * 0.016, y + (y > 0.4 ? 0.0075 : 0), z + Math.sign(z) * 0.0075]), 0.0017, 0.0017, { seg: 26, rs: 4, out: (p) => new THREE.Vector3(0, p.y - 0.25, p.z * 2.2) }), 0xd9b98c, { ao: 0 });
+    b.add(G.box(0.056, 0.03, 0.016, 0.005), BUCKLE, { x: s * 0.105, y: 0.215, z: zf(0, 0.141), rx: -0.12, ao: 0, k: K.rubber });
+    b.add(G.box(0.05, 0.05, 0.018, 0.006), STRAP, { x: s * 0.105, y: 0.17, z: zf(0, -0.132), ao: 0, k: K.rubber });
   }
-  b.add(tubeGeo("chest", [[-0.1, 0.3, 0.131], [-0.05, 0.3, 0.143], [0, 0.3, 0.147], [0.05, 0.3, 0.143], [0.1, 0.3, 0.131]], 0.0075, 8, 4), STRAP, { sy: 1.6, ao: 0 });
-  b.add(G.hard(0.042, 0.026, 0.014), BUCKLE, { y: 0.3, z: 0.152, ao: 0 });
-  b.add(G.torus(0.162, 0.013, 4, 22), STRAP, { y: 0.075, rx: PI / 2, sx: SX, sy: SZ, ao: 0 });
-  b.add(G.hard(0.05, 0.034, 0.014), BUCKLE, { y: 0.075, z: 0.8 * 0.162 + 0.012, ao: 0 });
-  for (const s of [-1, 1]) b.add(G.hard(0.03, 0.03, 0.016), METAL, { x: s * 0.105, y: 0.17, z: -0.132, ao: 0 });
+  b.add(strand([[-0.1, 0.3, 0.139 + off], [-0.05, 0.3, 0.148 + off], [0, 0.3, 0.151 + off], [0.05, 0.3, 0.148 + off], [0.1, 0.3, 0.139 + off]], 0.012, 0.0055, { seg: 10, rs: 8 }), STRAP, { ao: 0, k: K.rubber });
+  b.add(G.box(0.044, 0.032, 0.015, 0.005), BUCKLE, { y: 0.3, z: 0.156 + off, ao: 0, k: K.rubber });
+  const belt = wear === "rain" ? 0.13 : 0.075; b.add(G.torus(rAt(belt) * Q + 0.004, 0.0095, 8, 44), STRAP, { y: belt, rx: PI / 2, sx: SX, sy: SZ, sz: 2, ao: 0, k: K.rubber });
+  b.add(G.box(0.052, 0.04, 0.016, 0.005), BUCKLE, { y: belt, z: front(belt) + 0.012, ao: 0, k: K.rubber });
 
-  // ---- arms: sleeve with a hem, bare forearm, a glove cuff
-  const U = BODY.upper, F = BODY.fore;
+  // ---- arms, each in one piece from the shoulder to the wrist
+  const U = BODY.upper, F = BODY.fore, L = U + F - 0.022;
+  const arm = [[0, -0.035], [0.035, -0.03], [0.052, 0], [0.05, 0.06], [0.047, 0.13], [0.045, 0.2], [0.0445, U - 0.02], [0.0455, U + 0.02], [0.046, U + 0.07], [0.042, U + 0.13], [0.0365, U + 0.19], [0.0345, L], [0, L + 0.002]];
+  const dense = (pts, n) => { const c = new THREE.SplineCurve(pts.map(([x, y]) => new THREE.Vector2(x, y))); return c.getPoints(n).map((p) => [Math.max(0, p.x), p.y]); };
   for (const side of [1, -1]) {
-    b.bone(side > 0 ? B.upperL : B.upperR);
-    b.add(G.sphere(0.07, 8, 6), jersey, { ao: 0 });
-    b.add(G.cyl(0.063, 0.069, 0.17, 12), jersey, { y: 0.07, ao: 0.1 });
-    b.add(G.cyl(0.066, 0.066, 0.026, 12, true), acc, { y: 0.15, ao: 0 });
-    b.add(G.cyl(0.043, 0.047, U - 0.12, 10, true), SKIN, { y: 0.12 + (U - 0.12) / 2, ao: 0 });
-    b.add(G.sphere(0.045, 8, 6), SKIN, { y: U, ao: 0 });
-    b.bone(side > 0 ? B.foreL : B.foreR);
-    b.add(G.cyl(0.036, 0.044, F - 0.03, 10, true), SKIN, { y: (F - 0.03) / 2, ao: 0 });
-    b.add(G.cyl(0.039, 0.037, 0.026, 10), STRAP, { y: F - 0.012, ao: 0 });
+    const up = side > 0 ? B.upperL : B.upperR, fo = side > 0 ? B.foreL : B.foreR;
+    b.bone(up, fo, U - 0.055, U + 0.055);
+    if (!cut.long) {
+      b.add(G.lathe("armskin", dense(arm, 34), 18), skin, { ao: 0, k: K.skin });
+      b.add(G.lathe("sleeve", [[0.05, 0.168], [0.0655, 0.172], [0.068, 0.165], [0.067, 0.1], [0.07, 0.03], [0.066, -0.03], [0.045, -0.06], [0, -0.07]], 24), jersey, { ao: 0, k: K.cloth });
+      b.add(G.cyl(0.0695, 0.0685, 0.02, 24, true), acc, { y: 0.148, ao: 0, k: K.cloth });
+    } else {
+      const slv = [], main2 = wear === "vest" ? 0xf6f1e6 : jersey;
+      for (let i = 0; i <= 44; i++) { const y = -0.055 + (L + 0.03) * (i / 44), t = i / 44; let r = 0.0665 * sm((y + 0.075) / 0.055) * (1 - 0.24 * t) * (0.55 + 0.45 * Q); if (puff) r *= 0.93 + 0.17 * Math.sqrt(Math.abs(Math.sin(((y + 0.02) / 0.072) * PI))); else r += 0.0028 * Math.sin(y * 95 + 1) * Math.exp(-(((y - U) / 0.07) ** 2)) + 0.007 * Math.exp(-(((y - (L - 0.055)) / 0.03) ** 2)); slv.push([r, y]); }
+      slv.push([slv[slv.length - 1][0] - 0.014, L - 0.03]);
+      b.add(G.lathe(`slv${wear}`, slv, 22), main2, { ao: 0, k: TW });
+      const cuffC = wear === "vest" ? 0xfffaf0 : wear === "rain" ? tint(jersey, -0.1) : wear === "knit" ? acc : jd; b.add(G.lathe("cuffR", [[0.04, L - 0.05], [0.0475, L - 0.045], [0.0465, L - 0.012], [0.0405, L - 0.004], [0.03, L - 0.01]], 20), cuffC, { ao: 0, k: K.cloth });
+      if (wear === "knit") for (const y of [0.09, 0.125]) b.add(G.cyl(0.0665, 0.067, 0.014, 22, true), acc, { y, ao: 0, k: K.cloth });
+    }
     b.bone(side > 0 ? B.handL : B.handR);
-    hand(b, side);
+    hand(b, side, skin, paint);
   }
 
-  // ---- legs: shorts with a hem, a knee, a calf, socks, chunky sneakers on the pedals
-  const L1 = BODY.thigh * legK, L2 = BODY.shin * legK;
+  // ---- legs, each in one piece from the hip to the ankle
+  const L1 = BODY.thigh * legK, L2 = BODY.shin * legK, E = L1 + L2;
+  const leg = [[0, -0.01], [0.075, 0.0], [0.083, L1 * 0.3], [0.073, L1 * 0.7], [0.0615, L1 - 0.03], [0.0625, L1 + 0.01], [0.0585, L1 + 0.06], [0.0615, L1 + L2 * 0.27], [0.058, L1 + L2 * 0.42], [0.046, L1 + L2 * 0.68], [0.041, L1 + L2 * 0.86], [0.043, E], [0, E + 0.01]];
   for (const side of [1, -1]) {
-    b.bone(side > 0 ? B.thighL : B.thighR);
-    b.add(G.cyl(0.075, 0.088, L1 * 0.6, 12, true), SHORTS, { y: L1 * 0.3, ao: 0.12 });
-    b.add(G.cyl(0.078, 0.078, 0.024, 12), tint(SHORTS, 0.18), { y: L1 * 0.6, ao: 0 });
-    b.add(G.cyl(0.0785, 0.0785, 0.012, 12, true), acc, { y: L1 * 0.52, ao: 0 });
-    b.add(G.cyl(0.058, 0.066, L1 * 0.45, 10, true), SKIN, { y: L1 * 0.77, ao: 0 });
-    b.add(G.sphere(0.06, 9, 7), SKIN, { y: L1, z: 0.006, ao: 0 });
-    b.bone(side > 0 ? B.shinL : B.shinR);
-    b.add(latheGeo("shin", [[0.0, 0.0], [0.054, 0.01], [0.058, 0.12], [0.056, 0.22], [0.047, 0.34], [0.042, 0.42], [0.0, 0.43]], 10), SKIN, { sy: L2 / 0.43, ao: 0 });
-    b.add(G.sphere(1, 8, 6), SKIN, { y: L2 * 0.3, z: -0.016, sx: 0.05, sy: 0.12, sz: 0.045, ao: 0 });   // calf
-    b.add(G.cyl(0.047, 0.05, L2 * 0.26, 10, true), WHITE, { y: L2 * 0.86, ao: 0 });
-    for (const k of [0.75, 0.79]) b.add(G.cyl(0.0505, 0.0505, 0.012, 10, true), acc, { y: L2 * k, ao: 0 });
-    b.add(G.sphere(0.047, 7, 5), WHITE, { y: L2, ao: 0 });
+    b.bone(side > 0 ? B.thighL : B.thighR, side > 0 ? B.shinL : B.shinR, L1 - 0.075, L1 + 0.075);
+    if (cut.legs === "shorts") {
+      b.add(G.lathe(`legskin${legK.toFixed(3)}`, dense(leg, 46), 20), skin, { ao: 0, k: K.skin });
+      b.add(G.sphere(1, 14, 10), mix(skin, 0xe07060, 0.1), { y: L1 - 0.004, z: 0.022, sx: 0.045, sy: 0.05, sz: 0.044, ao: 0, k: K.skin }); // kneecap
+      b.add(G.lathe(`shortsB${legK.toFixed(3)}`, [[0.066, L1 * 0.63], [0.0885, L1 * 0.64], [0.0915, L1 * 0.625], [0.091, L1 * 0.4], [0.0925, L1 * 0.2], [0.09, 0.02], [0.07, -0.05], [0, -0.07]].reverse().map(([x, y]) => [x, y]), 24), cloth, { ao: 0.1, k: K.cloth });
+      b.add(G.cyl(0.093, 0.0925, 0.014, 24, true), acc, { y: L1 * 0.57, ao: 0, k: K.cloth });
+    } else {
+      const end = cut.legs === "cuffed" ? L1 + L2 * 0.76 : L1 + L2 * 0.93, tr = [[0, -0.07], [0.07, -0.05]];
+      for (let i = 0; i <= 44; i++) { const y = 0.0 + end * (i / 44), t = i / 44, r = (0.0925 - 0.026 * t) + 0.0032 * Math.sin(y * 70) * Math.exp(-(((y - L1) / 0.09) ** 2)) + 0.004 * Math.sin(y * 55 + 1) * Math.exp(-(((y - end) / 0.07) ** 2)); tr.push([r, y]); }
+      tr.push([0.05, end - 0.004]);
+      b.add(G.lathe(`trous${cut.legs}${legK.toFixed(3)}`, tr, 22), cloth, { ao: 0.06, k: K.cloth });
+      if (cut.legs === "cuffed") b.add(G.lathe(`turnup${legK.toFixed(3)}`, [[0.062, end - 0.045], [0.0745, end - 0.042], [0.0755, end - 0.002], [0.071, end + 0.004], [0.056, end - 0.004]], 22), tint(cloth, 0.28), { ao: 0, k: K.cloth });
+      b.add(G.lathe(`ankleS${legK.toFixed(3)}`, [[0.046, L1 + L2 * 0.66], [0.041, L1 + L2 * 0.86], [0.043, E], [0, E + 0.01]], 16), cut.legs === "cuffed" ? skin : tint(cloth, -0.2), { ao: 0, k: cut.legs === "cuffed" ? K.skin : K.cloth });
+      if (wear === "vest") b.add(strand([[side * 0.0935, 0.02, 0], [side * 0.081, L1, 0], [side * 0.0675, end, 0]], 0.005, 0.002, { seg: 24, rs: 5, out: () => new THREE.Vector3(side, 0, 0) }), acc, { ao: 0 });
+    }
+    b.add(G.lathe(`sockR${legK.toFixed(3)}`, [[0.047, L1 + L2 * 0.72], [0.0525, L1 + L2 * 0.73], [0.0525, L1 + L2 * 0.755], [0.0475, L1 + L2 * 0.77], [0.047, L1 + L2 * 0.88], [0.0485, E], [0, E + 0.015]], 20), wear === "jersey" ? WHITE : acc === WHITE ? tint(jersey, 0.35) : acc, { ao: 0, k: K.cloth, paint: wear === "jersey" ? (x, y) => (Math.abs(y - (L1 + L2 * 0.82)) < L2 * 0.052 ? jersey : WHITE) : undefined });
     b.bone(side > 0 ? B.footL : B.footR);
     shoe(b, side, paint, jersey);
   }
@@ -112,50 +178,68 @@ export function bodyParts({ jersey, paint, shelfY, shelfZ, legK = 1, number = 1,
   // rubber straps from the harness to the rack (unit long, stretched every frame)
   for (const s of [-1, 1]) {
     b.bone(s > 0 ? B.strapL : B.strapR);
-    b.add(G.hard(0.036, 1, 0.012), 0xffb020, { y: 0.5, ao: 0 });
+    b.add(G.box(0.036, 1, 0.012, 0.004), 0xf2a63c, { y: 0.5, ao: 0, k: K.cloth });
   }
   if (spare) for (const s of [-1, 1]) { b.bone(s > 0 ? B.spareL : B.spareR); pedal(b, s); }
   if (dog) puppy(b, jersey, paint);
   return b;
 }
+function zip(b, front, y0, y1, c) {
+  const p = []; for (let i = 0; i <= 8; i++) { const y = y0 + (y1 - y0) * (i / 8); p.push([0, y, front(y) + 0.004]); }
+  b.add(strand(p, 0.0062, 0.0034, { seg: 18, rs: 6, out: () => new THREE.Vector3(0, 0, 1) }), c, { ao: 0 });
+  b.add(G.box(0.012, 0.028, 0.007, 0.003), BUCKLE, { y: y1 - 0.03, z: front(y1 - 0.03) + 0.01, rx: -0.2, ao: 0, k: K.rubber });
+}
+/** The strip over the buttons of the raincoat, following its front. */
+function flapOn(b, front, c) {
+  const p = []; for (let i = 0; i <= 12; i++) { const y = -0.12 + (0.55) * (i / 12); p.push([0, y, front(Math.max(0, y)) + 0.002 + Math.max(0, 0.12 - y) * 0.33]); }
+  b.add(strand(p, 0.03, 0.009, { seg: 24, rs: 8, out: () => new THREE.Vector3(0, 0, 1) }), c, { ao: 0, k: K.rubber });
+}
+/** The waistcoat: a turned shape with a neck line cut in a V at the front. */
+function waistcoat(pts) {
+  const g = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 48), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), y = p.getY(i), a = Math.abs(Math.atan2(x, z)), lim = 0.215 + 0.33 * Math.min(1, a / 0.85); if (y > lim) { p.setY(i, lim); const k = 0.985; p.setX(i, x * k); p.setZ(i, z * k); } }
+  g.computeVertexNormals(); g.computeBoundingBox(); return g;
+}
 
-/** A seven-segment digit facing backwards (-z), h tall. Right = -x. */
-function digit(b, n, x, y, z, h, col) {
+/** A seven-segment digit facing backwards (dir 1) or forwards (dir -1), h tall. */
+function digit(b, n, x, y, z, h, col, dir = 1) {
   const segs = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abfgcd"][n % 10];
-  const w = h * 0.55, t = h * 0.16;
+  const w = h * 0.55, t = h * 0.17;
   const at = { a: [0, h / 2, 1], g: [0, 0, 1], d: [0, -h / 2, 1], f: [w / 2, h / 4, 0], b: [-w / 2, h / 4, 0], e: [w / 2, -h / 4, 0], c: [-w / 2, -h / 4, 0] };
   for (const s of segs) {
     const [sx, sy, hor] = at[s];
-    b.add(G.hard(hor ? w + t * 0.4 : t, hor ? t : h / 2 + t * 0.4, 0.008), col, { x: x + sx, y: y + sy, z, ao: 0 });
+    b.add(G.box(hor ? w + t * 0.6 : t, hor ? t : h / 2 + t * 0.6, 0.006, 0.0025), col, { x: x + sx * dir, y: y + sy, z, ao: 0, k: K.cloth });
   }
 }
 
-/** A fist around a grip. Frame: x along the grip (to the bike's left), y up, z forwards. */
-function hand(b, side) {
-  const inner = -side; // the thumb is on the inner side
-  b.add(G.box(0.074, 0.068, 0.07, 0.03), SKIN, { y: 0.012, z: -0.014, ao: 0.12 });
-  b.add(G.cyl(0.022, 0.022, 0.06, 10), SKIN, { y: -0.003, z: 0.022, rz: PI / 2, ao: 0 });   // curled fingers
-  for (let i = 0; i < 4; i++) b.add(G.sphere(0.0135, 5, 4), tint(SKIN, -0.04), { x: -0.027 + i * 0.018, y: 0.004, z: 0.036, ao: 0 });
-  b.rod([inner * 0.036, 0.024, -0.024], [inner * 0.033, 0.016, 0.028], 0.0135, SKIN, { seg: 6 });
-  b.add(G.sphere(0.0135, 6, 5), SKIN, { x: inner * 0.033, y: 0.016, z: 0.028, ao: 0 });
-  b.add(G.hard(0.064, 0.014, 0.05), STRAP, { y: 0.045, z: -0.016, ao: 0 });   // fingerless glove back
+/** A hand around a grip, in a fingerless glove. Frame: x along the grip (to the bike's left), y up, z forwards. */
+function hand(b, side, skin, paint) {
+  const inner = -side, glove = 0x3a3440; // the thumb is on the inner side
+  b.add(G.box(0.078, 0.046, 0.07, 0.021), glove, { y: 0.024, z: -0.024, rx: -0.12, ao: 0.1, k: K.rubber });
+  b.add(G.sphere(1, 14, 10), glove, { y: 0.026, z: -0.05, sx: 0.037, sy: 0.031, sz: 0.03, ao: 0, k: K.rubber });
+  b.add(G.box(0.05, 0.008, 0.026, 0.003), paint, { y: 0.049, z: -0.03, rx: -0.12, ao: 0, k: K.cloth });
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 0.0193, r = i === 0 || i === 3 ? 0.0112 : 0.0124, p = [[x, 0.036, -0.012], [x, 0.036, 0.012], [x, 0.02, 0.034], [x, -0.006, 0.037], [x, -0.026, 0.02], [x, -0.027, -0.002]], out = () => new THREE.Vector3(1, 0, 0);
+    b.add(strand(p, (t) => r * (t > 0.93 ? 0.72 : 1), (t) => r * (t > 0.93 ? 0.72 : 1), { seg: 16, rs: 9, out }), skin, { ao: 0, k: K.skin }); b.add(strand(p.slice(0, 3), r + 0.0022, r + 0.0022, { seg: 7, rs: 9, out }), glove, { ao: 0, k: K.rubber });
+    b.add(G.sphere(r * 0.74, 8, 6), skin, { x, y: -0.027, z: -0.003, ao: 0, k: K.skin });
+  }
+  const th = [[inner * 0.03, 0.02, -0.044], [inner * 0.043, 0.0, -0.028], [inner * 0.036, -0.022, -0.004], [inner * 0.016, -0.031, 0.012]];
+  b.add(strand(th, (t) => 0.0142 * (1 - t * 0.25), (t) => 0.0142 * (1 - t * 0.25), { seg: 12, rs: 9, out: () => new THREE.Vector3(1, 0, 0) }), skin, { ao: 0, k: K.skin }); b.add(G.sphere(0.0106, 9, 7), skin, { x: th[3][0], y: th[3][1], z: th[3][2], ao: 0, k: K.skin });
 }
 
-/** A chunky sneaker over a pedal. Frame: origin on the pedal axle, z to the toe. */
-const SHOE_SIDE = [[-0.128, 0.026], [-0.134, 0.062], [-0.124, 0.104], [-0.096, 0.114], [-0.064, 0.102], [-0.024, 0.094], [0.026, 0.078], [0.07, 0.06], [0.1, 0.047], [0.118, 0.032], [0.12, 0.022], [-0.128, 0.022]];
-const SOLE_SIDE = [[-0.138, 0.0], [0.122, 0.0], [0.132, 0.012], [0.126, 0.032], [-0.138, 0.032]];
+/** A sneaker over a pedal. Frame: origin on the pedal axle, z to the toe. */
+const UPPER = [[-0.128, 0.018, 0.03, 0.075], [-0.124, 0.034, 0.02, 0.105], [-0.108, 0.044, 0.018, 0.124], [-0.08, 0.047, 0.018, 0.128], [-0.05, 0.0465, 0.018, 0.117], [-0.02, 0.047, 0.018, 0.1], [0.012, 0.05, 0.018, 0.084], [0.045, 0.052, 0.018, 0.071], [0.074, 0.05, 0.018, 0.061], [0.097, 0.042, 0.018, 0.051], [0.112, 0.028, 0.02, 0.041], [0.119, 0.01, 0.024, 0.032]].map(([z, w, y0, y1]) => ({ z, w, y0, y1 }));
+const SOLE = [[-0.139, 0.018], [-0.134, 0.036], [-0.112, 0.05], [-0.07, 0.0525], [-0.02, 0.051], [0.03, 0.057], [0.07, 0.056], [0.1, 0.047], [0.12, 0.03], [0.129, 0.012]].map(([z, w]) => ({ z, w, y0: 0.0 + Math.max(0, z - 0.07) * 0.12, y1: 0.031 + Math.max(0, z - 0.09) * 0.1 }));
 function shoe(b, side, paint, jersey) {
   pedal(b, side);
-  const sole = tint(paint, -0.05), up = WHITE;
-  b.add(slabGeo("sole", SOLE_SIDE, 0.104, 0.01), sole, { ry: -PI / 2, ao: 0 });
-  b.add(G.hard(0.1, 0.006, 0.25), tint(sole, -0.4), { y: 0.001, z: -0.008, ao: 0 });
-  b.add(slabGeo("shoe", SHOE_SIDE, 0.092, 0.024, 3), up, { ry: -PI / 2, ao: 0.15 });
-  b.add(G.sphere(1, 8, 5), tint(paint, 0.2), { y: 0.03, z: 0.093, sx: 0.043, sy: 0.022, sz: 0.032, ao: 0 });   // toe cap
-  b.add(G.torus(0.036, 0.011, 4, 10), tint(jersey, -0.1), { y: 0.106, z: -0.083, rx: PI / 2 - 0.12, sx: 1.15, ao: 0 });   // collar
-  b.add(G.hard(0.03, 0.04, 0.025), tint(paint, -0.05), { y: 0.1, z: -0.126, rx: -0.25, ao: 0 });   // heel tab
-  b.add(G.hard(0.05, 0.012, 0.11), tint(up, -0.07), { y: 0.091, z: -0.0, rx: 0.36, ao: 0 });   // tongue
-  for (let i = 0; i < 3; i++) b.add(G.hard(0.056, 0.008, 0.012), jersey, { y: 0.1 - i * 0.0145, z: -0.03 + i * 0.033, rx: 0.36, ao: 0 });
-  for (const s of [-1, 1]) b.add(slabGeo("swoosh", [[-0.08, 0.0], [0.02, 0.01], [0.075, 0.036], [0.03, 0.026], [-0.07, 0.018]], 0.006), jersey, { x: s * 0.047, y: 0.036, z: -0.03, ry: s * PI / 2, ao: 0 });
+  const up = WHITE;
+  b.add(loft("sole2", SOLE, 24, 0.42), 0xf6f0e4, { ao: 0.15, k: K.rubber });
+  b.add(loft("sole3", SOLE.map((r) => ({ ...r, w: r.w + 0.0012, y0: r.y0 + 0.012, y1: r.y0 + 0.019 })), 24, 0.42), paint, { ao: 0, k: K.rubber });
+  b.add(loft("upper2", UPPER, 24, 0.72), up, { ao: 0.12, k: K.cloth, paint: (x, y, z) => (z < -0.098 ? paint : z > 0.082 ? tint(up, -0.05) : up) });
+  b.add(G.torus(0.037, 0.0125, 9, 26), tint(paint, -0.12), { y: 0.123, z: -0.079, rx: PI / 2 - 0.16, sx: 1.06, sy: 1.12, ao: 0, k: K.cloth });
+  b.add(strand([[0, 0.142, -0.036], [0, 0.118, -0.024], [0, 0.099, 0.004], [0, 0.081, 0.036]], (t) => 0.024 - t * 0.004, 0.0065, { seg: 10, rs: 8, out: () => new THREE.Vector3(0, 1, 0.6) }), tint(up, -0.06), { ao: 0, k: K.cloth });
+  for (let i = 0; i < 4; i++) { const z = -0.018 + i * 0.0165, y = 0.113 - i * 0.0098; b.add(strand([[-0.031, y - 0.013, z - 0.002], [0, y + 0.001, z], [0.031, y - 0.013, z - 0.002]], 0.0036, 0.003, { seg: 8, rs: 6, out: () => new THREE.Vector3(0, 1, 0.3) }), jersey, { ao: 0 }); }
+  for (const s of [-1, 1]) b.add(strand([[s * 0.0465, 0.04, -0.09], [s * 0.05, 0.045, -0.03], [s * 0.0525, 0.056, 0.02], [s * 0.047, 0.078, 0.034]], (t) => 0.011 * (1 - t * 0.8), 0.0032, { seg: 14, rs: 6, out: () => new THREE.Vector3(s, 0, 0) }), jersey, { ao: 0, k: K.cloth });
 }
 
 function pedal(b, side) {
@@ -168,9 +252,9 @@ function pedal(b, side) {
 /** The rack: a wooden shelf with rails, braces down to the hips, a lumbar pad. */
 function rack(b, Y, Z, jersey) {
   const F = Z + 0.26, Bk = Z - 0.26, W = 0.3;   // front and back edge, half width
-  const bar = (a, c, r) => b.rod(a, c, r, METAL, { seg: 6 });
-  const knob = (p, r) => b.add(G.sphere(r, 6, 4), METAL, { x: p[0], y: p[1], z: p[2], ao: 0 });
-  b.add(G.box(W * 2, 0.04, 0.52, 0.012), WOOD, { y: Y - 0.02, z: Z, ao: 0.35 });
+  const bar = (a, c, r) => { const k = b.kind; b.kind = K.rubber; b.rod(a, c, r, METAL, { seg: 10 }); b.kind = k; };
+  const knob = (p, r) => b.add(G.sphere(r, 12, 8), METAL, { x: p[0], y: p[1], z: p[2], ao: 0 });
+  b.add(G.box(W * 2, 0.04, 0.52, 0.012), WOOD, { y: Y - 0.02, z: Z, ao: 0.35, k: K.planks });
   for (const x of [-0.15, 0, 0.15]) b.add(G.hard(0.006, 0.003, 0.5), tint(WOOD, -0.25), { x, y: Y - 0.0005, z: Z, ao: 0 });
   // a metal frame under the shelf and low rails around its back and sides
   const y0 = Y - 0.048, yr = Y + 0.035;
@@ -195,217 +279,9 @@ function rack(b, Y, Z, jersey) {
   }
   bar([-0.15, lowY + 0.08, lowZ - 0.012], [0.15, lowY + 0.08, lowZ - 0.012], 0.01);
   // a padded cushion against the lower back
-  b.add(G.box(0.27, 0.13, 0.04, 0.018), STRAP, { y: lowY + 0.12, z: lowZ + 0.012, rx: -0.25, ao: 0.15 });
+  b.add(G.box(0.27, 0.13, 0.04, 0.018), STRAP, { y: lowY + 0.12, z: lowZ + 0.012, rx: -0.25, ao: 0.15, k: K.cloth });
   b.add(G.hard(0.2, 0.09, 0.012), tint(jersey, -0.1), { y: lowY + 0.122, z: lowZ + 0.033, rx: -0.25, ao: 0 });
 }
-
-// ------------------------------------------------------------------------------------ the head
-/** Expressions: the face is drawn once per expression; the mesh blends between them. */
-export const EXPR = {
-  base:     { eyeW: 1, eyeH: 1, pupil: 1, browY: 0, browT: 0.06, smile: 1, smileH: 1, teeth: 0, oh: 0 },
-  grit:     { eyeW: 1.05, eyeH: 1.14, pupil: 0.78, browY: 0.016, browT: 0.42, smile: 0, smileH: 1, teeth: 1, oh: 0 },
-  squint:   { eyeW: 1.04, eyeH: 0.3, pupil: 1, browY: -0.012, browT: -0.32, smile: 0.62, smileH: 0.35, teeth: 0, oh: 0 },
-  surprise: { eyeW: 1.2, eyeH: 1.32, pupil: 0.6, browY: 0.032, browT: 0.12, smile: 0, smileH: 1, teeth: 0, oh: 1 },
-  blink:    { eyeW: 1, eyeH: 0.07, pupil: 1, browY: -0.004, browT: 0.06, smile: 1, smileH: 1, teeth: 0, oh: 0 },
-};
-const HR = 0.2, HSX = 1.04, HSY = 0.98;
-/** A point on the face and the turn that faces outwards there. */
-function onFace(x, y, lift = 0) {
-  const a = HR * HSX, c = HR * HSY;
-  const z = HR * Math.sqrt(Math.max(0.02, 1 - (x / a) ** 2 - (y / c) ** 2));
-  const nx = x / (a * a), ny = y / (c * c), nz = z / (HR * HR), nl = Math.hypot(nx, ny, nz);
-  return { x: x + (nx / nl) * lift, y: y + (ny / nl) * lift, z: z + (nz / nl) * lift, ry: Math.atan2(nx, nz), rx: -Math.asin(ny / nl) };
-}
-const tiny = 0.0008;
-/** Eyes, brows and mouth for one expression. Same parts in the same order every time. */
-function face(b, e) {
-  for (const s of [-1, 1]) {
-    const w = e.eyeW, h = e.eyeH;
-    const p = onFace(s * 0.074, -0.008, -0.004);
-    b.add(G.sphere(1, 10, 7), WHITE, { ...p, sx: 0.04 * w, sy: 0.05 * w * h, sz: 0.018, ao: 0 });
-    const q = onFace(s * 0.07, -0.012 * h, 0.006);
-    b.add(G.sphere(1, 8, 6), EYE, { ...q, sx: 0.028 * w * e.pupil, sy: 0.035 * w * h * e.pupil, sz: 0.014, ao: 0 });
-    const hl = onFace(s * 0.07 + 0.011 * w, 0.004 * h, 0.014);
-    b.add(G.sphere(1, 5, 4), WHITE, { ...hl, s: 0.0095 * Math.min(1, h * 1.4) * (0.6 + 0.4 * e.pupil) });
-    const br = onFace(s * 0.078, 0.07 + e.browY, 0.002);
-    b.add(G.sphere(1, 8, 4), BROW, { ...br, rz: -s * e.browT + s * 0.04, sx: 0.03, sy: 0.0085, sz: 0.008, ao: 0 });
-  }
-  // the open smile: a "D" with teeth on top and a tongue
-  const m = onFace(0, -0.088, -0.003), sm = Math.max(tiny, e.smile);
-  b.add(halfDisc(1, 1, 12), MOUTH, { ...m, sx: 0.05 * sm, sy: 0.04 * sm * e.smileH, sz: 0.012, ao: 0 });
-  const tt = onFace(0, -0.092, 0.002);
-  b.add(G.hard(1, 1, 1), WHITE, { ...tt, sx: 0.06 * sm, sy: 0.011 * sm * Math.min(1, e.smileH * 1.4), sz: 0.006, y: tt.y + 0.002 - 0.004 * (1 - e.smileH) });
-  const tg = onFace(0, -0.1 - 0.012 * e.smileH, 0.001);
-  b.add(G.sphere(1, 7, 4), TONGUE, { ...tg, sx: 0.026 * sm, sy: 0.012 * sm * e.smileH, sz: 0.008 });
-  // gritted teeth
-  const g = onFace(0, -0.094, 0.0), gt = Math.max(tiny, e.teeth);
-  b.add(G.box(1, 1, 1, 0.25), MOUTH, { ...g, sx: 0.084 * gt, sy: 0.04 * gt, sz: 0.01 });
-  const g2 = onFace(0, -0.094, 0.004);
-  b.add(G.hard(1, 1, 1), WHITE, { ...g2, sx: 0.074 * gt, sy: 0.03 * gt, sz: 0.008 });
-  const g3 = onFace(0, -0.094, 0.009);
-  b.add(G.hard(1, 1, 1), MOUTH, { ...g3, sx: 0.074 * gt, sy: 0.003 * gt, sz: 0.004 });
-  for (const s of [-1, 1]) { const g4 = onFace(s * 0.019, -0.094, 0.009); b.add(G.hard(1, 1, 1), MOUTH, { ...g4, sx: 0.003 * gt, sy: 0.028 * gt, sz: 0.004 }); }
-  // the "oh"
-  const o = onFace(0, -0.1, 0.0), oh = Math.max(tiny, e.oh);
-  b.add(G.sphere(1, 8, 6), MOUTH, { ...o, sx: 0.028 * oh, sy: 0.036 * oh, sz: 0.012 });
-  const o2 = onFace(0, -0.114, 0.004);
-  b.add(G.sphere(1, 6, 4), TONGUE, { ...o2, sx: 0.016 * oh, sy: 0.01 * oh, sz: 0.006 });
-}
-
-/** The head: neck, face, ears, hair and a hat, with expressions as morph targets. */
-export function headGeometry(hat, paint, jersey) {
-  const b = new Builder();
-  b.add(G.cyl(0.056, 0.062, 0.15, 12, true), SKIN, { y: 0.045, ao: 0.35 });
-  const C = BODY.headC;
-  b.push({ x: C[0], y: C[1], z: C[2] });
-  b.add(G.sphere(HR, 20, 13), SKIN, { sx: HSX, sy: HSY, ao: 0.16 });
-  b.add(G.sphere(1, 10, 7), SKIN, { y: -0.075, z: 0.05, sx: 0.15, sy: 0.12, sz: 0.13, ao: 0.1 });   // cheeks and chin
-  for (const s of [-1, 1]) {
-    b.add(G.sphere(1, 8, 6), SKIN, { x: s * 0.203, y: -0.012, z: -0.008, sx: 0.026, sy: 0.05, sz: 0.04, ao: 0.1 });
-    b.add(G.sphere(1, 6, 5), tint(SKIN, -0.13), { x: s * 0.222, y: -0.012, z: -0.002, sx: 0.008, sy: 0.032, sz: 0.024, ao: 0 });
-    const ck = onFace(s * 0.124, -0.058, -0.004);
-    b.add(G.sphere(1, 8, 5), BLUSH, { ...ck, sx: 0.04, sy: 0.026, sz: 0.012, ao: 0 });
-  }
-  const n = onFace(0, -0.04, -0.008);
-  b.add(G.sphere(1, 8, 6), tint(SKIN, -0.07), { ...n, sx: 0.028, sy: 0.023, sz: 0.024, ao: 0 });
-  // hair: a cap tilted back, a fringe and sideburns
-  b.add(capGeo(0.209, PI * 0.5, 18, 7), HAIR, { rx: -0.6, ao: 0.1 });
-  for (let i = -2; i <= 2; i++) { const f = onFace(i * 0.042, 0.105 - Math.abs(i) * 0.01, 0.004); b.add(G.sphere(1, 6, 4), HAIR, { ...f, sx: 0.036, sy: 0.024, sz: 0.018, rz: i * 0.15, ao: 0 }); }
-  for (const s of [-1, 1]) b.add(G.sphere(1, 6, 5), HAIR, { x: s * 0.188, y: 0.0, z: 0.05, sx: 0.016, sy: 0.05, sz: 0.026, ry: s * 0.4, ao: 0 });
-  (HATS[hat] ?? HATS.helmet)(b, hat === "helmet" ? paint : hat === "cap" || hat === "beanie" ? jersey : 0xffffff, paint, jersey);
-  const f0 = b.count;
-  face(b, EXPR.base);
-  const f1 = b.count;
-  b.pop();
-  const geo = b.build();
-  const targets = ["grit", "squint", "surprise", "blink"].map((k) => {
-    const t = new Builder();
-    t.push({ x: C[0], y: C[1], z: C[2] });
-    face(t, EXPR[k]);
-    const arr = new Float32Array(b.count * 3);
-    for (let i = 0; i < (f1 - f0) * 3; i++) arr[f0 * 3 + i] = t.pos[i] - b.pos[f0 * 3 + i];
-    return new THREE.Float32BufferAttribute(arr, 3);
-  });
-  geo.morphAttributes.position = targets;
-  geo.morphTargetsRelative = true;
-  return geo;
-}
-
-/** Spinning propeller blades for the propeller hat (centre at its stem). */
-export function propellerGeometry() {
-  const b = new Builder();
-  b.add(G.sphere(0.018, 8, 6), 0xf5f3ee, { ao: 0 });
-  for (const s of [-1, 1]) b.add(G.box(0.15, 0.008, 0.05, 0.004), s > 0 ? 0xffd43b : 0x3fa7e8, { x: s * 0.085, rx: s * 0.25, ao: 0 });
-  return b.build();
-}
-export const PROP_AT = [0, 0.33, 0.0];   // in the head frame (from the neck), after the hat's tilt
-
-// Hats, fitted over the hair. Each draws around the middle of the head.
-const fitR = (y) => Math.sqrt(0.212 * 0.212 - y * y) + 0.008;
-function hatDome(b, c, rimY, rise, o = {}) {
-  const r = fitR(rimY);
-  b.add(G.dome(1, 16, 6), c, { y: rimY, z: o.z ?? -0.008, sx: r * (o.sx ?? 1.02), sy: rise, sz: r * (o.sz ?? 1.08), ao: o.ao ?? 0.12, paint: o.paint });
-  return r;
-}
-const HATS = {
-  helmet: (b, c) => {
-    b.push({ rx: -0.14 });
-    const rim = 0.05, r = hatDome(b, c, rim, 0.21, { sz: 1.16, z: -0.016 });
-    b.add(G.torus(1, 0.014, 4, 18), tint(c, -0.25), { y: rim + 0.004, z: -0.016, rx: PI / 2, sx: r * 1.02, sy: r * 1.16, ao: 0 });
-    for (const x of [-0.07, 0, 0.07]) b.add(G.hard(0.026, 0.014, 0.2), tint(c, -0.45), { x, y: rim + 0.2 - Math.abs(x) * 0.6, z: -0.03, rx: 0.06, ao: 0 });
-    b.add(halfDisc(1, 1, 16), tint(c, -0.15), { y: rim + 0.035, z: r * 1.1 - 0.01, rx: PI / 2 - 0.35, sx: 0.15, sy: 0.07, sz: 0.012, ao: 0 });
-    b.pop();
-    // chin straps and a buckle
-    for (const s of [-1, 1]) b.add(tubeGeo("chin", [[0.19, 0.03, 0.01], [0.175, -0.07, 0.06], [0.12, -0.16, 0.1], [0.04, -0.2, 0.1]], 0.0055, 9, 3), DARK, { sx: s, ao: 0 });
-    b.add(G.hard(0.03, 0.016, 0.014), DARK, { y: -0.2, z: 0.105, ao: 0 });
-  },
-  cap: (b, c) => {
-    b.push({ rx: -0.12 });
-    const rim = 0.06, r = hatDome(b, c, rim, 0.17, { paint: (x, y, z) => (Math.abs(Math.atan2(x, z)) % 0.9 < 0.03 ? tint(c, -0.2) : c) });
-    b.add(halfDisc(1, 1, 16), tint(c, -0.2), { y: rim + 0.005, z: r * 1.04, rx: PI / 2 - 0.12, sx: 0.17, sy: 0.15, sz: 0.014, ao: 0 });
-    b.add(G.sphere(0.022, 8, 6), tint(c, -0.2), { y: rim + 0.17, ao: 0 });
-    b.add(G.sphere(1, 12, 8), WHITE, { y: rim + 0.08, z: r * 0.92, rx: -0.6, sx: 0.045, sy: 0.04, sz: 0.012, ao: 0 });
-    b.add(G.sphere(1, 8, 6), c, { y: rim + 0.08, z: r * 0.92 + 0.006, rx: -0.6, sx: 0.022, sy: 0.022, sz: 0.01, ao: 0 });
-    b.pop();
-  },
-  beanie: (b, c) => {
-    b.push({ rx: -0.1 });
-    const rim = 0.06, r = hatDome(b, c, rim + 0.03, 0.22, { sz: 1.06, paint: (x, y, z) => (Math.floor(Math.atan2(x, z) * 6) % 2 ? tint(c, -0.08) : c) });
-    b.add(G.torus(1, 0.032, 6, 22), tint(c, 0.28), { y: rim + 0.04, z: -0.008, rx: PI / 2, sx: r * 1.02, sy: r * 1.08, ao: 0 });
-    b.add(G.sphere(0.058, 10, 7), WHITE, { y: rim + 0.27, z: -0.01, ao: 0.1 });
-    b.pop();
-  },
-  chef: (b) => {
-    b.push({ rx: -0.08 });
-    const rim = 0.08, r = fitR(rim);
-    b.add(G.cyl(r * 1.02, r * 1.01, 0.13, 22, true), WHITE, { y: rim + 0.065, ao: 0.15 });
-    b.add(G.cyl(r * 1.0, r * 1.0, 0.02, 22), WHITE, { y: rim + 0.12, ao: 0 });
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; b.add(G.sphere(0.09, 9, 6), WHITE, { x: Math.cos(a) * 0.1, y: rim + 0.2, z: Math.sin(a) * 0.1, ao: 0.05 }); }
-    b.add(G.sphere(0.12, 12, 8), WHITE, { y: rim + 0.24, ao: 0.05 });
-    b.add(G.cyl(r * 1.03, r * 1.03, 0.012, 22, true), 0xe8e4dc, { y: rim + 0.035, ao: 0 });
-    b.pop();
-  },
-  tophat: (b) => {
-    b.push({ rx: -0.1 });
-    const rim = 0.1, r = fitR(rim);
-    b.add(G.cyl(0.29, 0.29, 0.018, 26), 0x26262f, { y: rim + 0.008, sz: 0.92, ao: 0 });
-    b.add(G.torus(0.285, 0.012, 5, 26), 0x26262f, { y: rim + 0.016, rx: PI / 2, sy: 0.92, ao: 0 });
-    b.add(G.cyl(0.165, r * 0.95, 0.27, 22), 0x26262f, { y: rim + 0.15, sz: 0.94, ao: 0.1 });
-    b.add(G.cyl(0.172, 0.177, 0.05, 22, true), 0xe8483f, { y: rim + 0.045, sz: 0.94, ao: 0 });
-    b.add(G.box(0.04, 0.05, 0.016, 0.006), 0xf2c14e, { y: rim + 0.045, z: 0.165, ao: 0 });
-    b.pop();
-  },
-  viking: (b) => {
-    b.push({ rx: -0.08 });
-    const rim = 0.06, r = hatDome(b, 0xaab2c2, rim, 0.18);
-    b.add(G.torus(1, 0.024, 5, 20), 0xe9b949, { y: rim + 0.01, z: -0.008, rx: PI / 2, sx: r * 1.03, sy: r * 1.1, ao: 0 });
-    b.add(G.box(0.03, 0.17, 0.02, 0.01), 0xe9b949, { y: rim + 0.11, z: r * 0.92, rx: -0.55, ao: 0 });
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * PI * 2; b.add(G.sphere(0.011, 6, 4), 0xfff1c0, { x: Math.sin(a) * r * 1.05, y: rim + 0.01, z: Math.cos(a) * r * 1.12 - 0.008, ao: 0 }); }
-    b.add(G.box(0.03, 0.085, 0.022, 0.008), 0xaab2c2, { y: rim - 0.03, z: r * 1.02, rx: 0.1, ao: 0 });   // nose guard
-    // horns out to the sides, curving up at the tips
-    for (const s of [-1, 1]) b.add(tubeGeo("horn2", [[0.16, 0.1, 0], [0.26, 0.12, 0.01], [0.34, 0.17, 0.03], [0.38, 0.26, 0.05]], 0.034, 10, 7), 0xfff6ea, { sx: s, ao: 0.1 });
-    for (const s of [-1, 1]) b.add(G.cone(0.034, 0.075, 8), 0xfff6ea, { x: s * 0.395, y: 0.296, z: 0.057, rz: -s * 0.42, ao: 0 });
-    b.pop();
-  },
-  propeller: (b) => {
-    const cols = [0xe8483f, 0xffd43b, 0x3fa7e8, 0x3ecf8e];
-    b.push({ rx: -0.1 });
-    const rim = 0.06;
-    hatDome(b, 0xe8483f, rim, 0.18, { paint: (x, y, z) => cols[Math.floor((Math.atan2(x, z) / PI + 1) * 2) % 4] });
-    b.add(halfDisc(1, 1, 14), 0x3fa7e8, { y: rim + 0.005, z: fitR(rim) * 1.04, rx: PI / 2 - 0.12, sx: 0.14, sy: 0.1, sz: 0.012, ao: 0 });
-    b.add(G.cyl(0.01, 0.012, 0.09, 8), 0xf5f3ee, { y: rim + 0.21, ao: 0 });
-    b.pop();
-  },
-  pirate: (b) => {
-    b.push({ rx: -0.1 });
-    const rim = 0.07;
-    hatDome(b, 0x26262f, rim, 0.17);
-    const tri = [[-0.34, 0], [0.34, 0], [0.22, 0.12], [0, 0.17], [-0.22, 0.12]];
-    b.add(slabGeo("tricorn", tri, 0.03, 0.01), 0x26262f, { y: rim + 0.02, z: 0.12, rx: -0.35, ao: 0 });
-    b.add(slabGeo("tricorn", tri, 0.03, 0.01), 0x26262f, { y: rim + 0.02, z: -0.12, rx: 0.35, ry: PI, ao: 0 });
-    for (const s of [-1, 1]) b.add(slabGeo("tricorn2", [[-0.22, 0], [0.22, 0], [0.12, 0.13], [-0.12, 0.13]], 0.03, 0.01), 0x26262f, { x: s * 0.16, y: rim + 0.02, rx: -0.3, ry: s * PI / 2, ao: 0 });
-    b.add(tubeGeo("trim", [[-0.32, 0.005, 0], [-0.15, 0.1, 0.013], [0, 0.155, 0.013], [0.15, 0.1, 0.013], [0.32, 0.005, 0]], 0.007, 16, 4), 0xe9b949, { y: rim + 0.02, z: 0.125, rx: -0.35, ao: 0 });
-    b.add(G.sphere(0.034, 10, 8), WHITE, { y: rim + 0.1, z: 0.16, sz: 0.4, ao: 0 });
-    for (const s of [-1, 1]) b.add(G.sphere(0.008, 6, 4), 0x26262f, { x: s * 0.012, y: rim + 0.105, z: 0.172, ao: 0 });
-    for (const s of [-1, 1]) b.add(G.box(0.07, 0.012, 0.008, 0.004), WHITE, { y: rim + 0.06, z: 0.172, rz: s * 0.6, ao: 0 });
-    b.pop();
-  },
-  crown: (b) => {
-    b.push({ rx: -0.06 });
-    const rim = 0.11, r = fitR(rim);
-    b.add(G.dome(1, 14, 6), 0x9b2d4a, { y: rim, sx: r * 0.98, sy: 0.12, sz: r * 0.98, ao: 0.1 });
-    b.add(G.cyl(r * 1.06, r * 1.0, 0.09, 20, true), 0xf2c14e, { y: rim + 0.045, ao: 0 });
-    b.add(G.torus(r * 1.0, 0.012, 4, 20), 0xf7d77a, { y: rim, rx: PI / 2, ao: 0 });
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * PI * 2, cx = Math.sin(a) * r * 1.05, cz = Math.cos(a) * r * 1.05;
-      b.add(G.cone(0.04, 0.09, 4), 0xf2c14e, { x: cx, y: rim + 0.13, z: cz, ry: a, ao: 0 });
-      b.add(G.sphere(0.014, 6, 4), 0xf7d77a, { x: Math.sin(a) * r * 1.03, y: rim + 0.18, z: Math.cos(a) * r * 1.03, ao: 0 });
-      b.add(G.sphere(0.017, 6, 4), i % 2 ? 0xe8483f : 0x3fa7e8, { x: Math.sin(a) * r * 1.08, y: rim + 0.045, z: Math.cos(a) * r * 1.08, sz: 0.6, ry: a, ao: 0 });
-    }
-    b.add(G.sphere(0.024, 8, 6), 0xf2c14e, { y: rim + 0.13, ao: 0 });
-    b.pop();
-  },
-};
 
 // ------------------------------------------------------------------------------------ the dog
 export const DOG = { head: [0, 0.2, 0.035], earL: [0.068, 0.11, -0.012], earR: [-0.068, 0.11, -0.012], tail: [0, 0.03, -0.115], tongue: [0, 0.012, 0.11] };

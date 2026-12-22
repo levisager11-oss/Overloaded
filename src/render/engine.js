@@ -1,139 +1,109 @@
-// The picture: renderer, light, sky, shadows and the "miniature town" finish.
+// The picture: renderer, light, sky, clouds, shadows and the finish of an animated film.
 import * as THREE from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { film, filmPatch, filmDepth, setFilmDetail, FILM_NOISE } from "./film.js";
+import { Post } from "./post.js";
 
-// What every painted surface shares: a soft rim of sky light (toys under a lamp), and grass
-// that is not one flat green. The values follow the district (setLook).
-const toy = { rim: { value: new THREE.Color(0x8fb8e8) }, time: { value: 0 }, mats: null, post: false, night: false };
-const NOISE = `
-  float toyHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float toyNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(toyHash(i), toyHash(i + vec2(1.0, 0.0)), f.x), mix(toyHash(i + vec2(0.0, 1.0)), toyHash(i + vec2(1.0, 1.0)), f.x), f.y); }`;
-export function toyPatch(mat, { grass = true, rim = 1 } = {}) {
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.toyRim = toy.rim;
-    sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vToyW; varying float vToyUp;")
-      .replace("#include <fog_vertex>", "#include <fog_vertex>\n vToyW = (modelMatrix * vec4(transformed, 1.0)).xyz; vToyUp = normalize(mat3(modelMatrix) * objectNormal).y;");
-    sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform vec3 toyRim; varying vec3 vToyW; varying float vToyUp;" + NOISE)
-      .replace("#include <color_fragment>", `#include <color_fragment>
-        ${grass ? `{ float tg = smoothstep(0.03, 0.14, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * smoothstep(0.75, 0.97, vToyUp);
-          float tn = toyNoise(vToyW.xz * 0.13) * 0.55 + toyNoise(vToyW.xz * 1.1) * 0.45;
-          diffuseColor.rgb *= 1.0 + (tn - 0.5) * 0.3 * tg;
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.16, 1.07, 0.72), tg * smoothstep(0.5, 0.8, toyNoise(vToyW.xz * 0.04 + 9.0)) * 0.55); }` : ""}`)
-      .replace("#include <opaque_fragment>", `{ float tf = 1.0 - saturate(dot(normalize(normal), normalize(vViewPosition)));
-          outgoingLight += toyRim * (tf * tf * tf) * (diffuseColor.rgb * 0.75 + 0.06) * ${rim.toFixed(2)}; }
-        #include <opaque_fragment>`);
-  };
-  mat.customProgramCacheKey = () => "toy" + grass + rim;
-  return mat;
-}
+const look = { mats: null, post: false, night: false };
 function applyLook() {
-  const m = toy.mats; if (!m) return;
-  m.glow.color.setScalar(toy.post ? (toy.night ? 1.25 : 1.15) : 1);
+  const m = look.mats; if (!m) return;
+  m.glow.color.setScalar(look.post ? (look.night ? 2.1 : 1.35) : 1);
 }
 
-/** How each district is lit. */
+/**
+ * How each district is lit: a time of day and a weather of its own. skyTop/skyBot: the sky overhead and
+ * at the horizon; glow: the haze towards the sun; cloudLit/cloudDark: the clouds' sunny and shady sides.
+ */
 export const LOOKS = {
-  oldtown: { skyTop: 0x4d9fe8, skyBot: 0xcfeaff, fog: 0xcde6f7, fogNear: 70, fogFar: 300, sun: 0xfff1d8, sunI: 3.1, dir: [-0.55, 0.78, 0.3], hemiSky: 0xd4ebff, hemiGround: 0xe6c9a0, hemiI: 1.05, env: 0.5, exposure: 1.02, ground: 0x8ccf68, cloud: 0xffffff },
-  market:  { skyTop: 0x3f97ea, skyBot: 0xd9f0ff, fog: 0xd7ecf8, fogNear: 70, fogFar: 300, sun: 0xfff4de, sunI: 3.3, dir: [0.45, 0.82, 0.35], hemiSky: 0xd8eeff, hemiGround: 0xf0cfa0, hemiI: 1.1, env: 0.5, exposure: 1.02, ground: 0x97d36c, cloud: 0xffffff },
-  park:    { skyTop: 0x58aef0, skyBot: 0xdaf3ee, fog: 0xd2efe2, fogNear: 60, fogFar: 280, sun: 0xfff6e0, sunI: 3.0, dir: [-0.4, 0.8, -0.45], hemiSky: 0xd9f2ff, hemiGround: 0xb9dc8c, hemiI: 1.1, env: 0.5, exposure: 1.0, ground: 0x7fca5e, cloud: 0xffffff },
-  harbour: { skyTop: 0x2f8fe6, skyBot: 0xc9ecff, fog: 0xc4e6f8, fogNear: 80, fogFar: 340, sun: 0xfffaf0, sunI: 3.2, dir: [0.5, 0.75, -0.42], hemiSky: 0xcfeaff, hemiGround: 0xa9d2e6, hemiI: 1.1, env: 0.55, exposure: 1.0, ground: 0x8fd0a0, cloud: 0xffffff },
-  hills:   { skyTop: 0x6f8fe0, skyBot: 0xffd9b0, fog: 0xf7d5b4, fogNear: 70, fogFar: 320, sun: 0xffc98a, sunI: 3.3, dir: [-0.72, 0.42, 0.55], hemiSky: 0xcdd8ff, hemiGround: 0xe0b890, hemiI: 0.95, env: 0.45, exposure: 1.04, ground: 0x93c95a, cloud: 0xffe6cf },
-  night:   { skyTop: 0x070a24, skyBot: 0x2b2f78, fog: 0x1a1d52, fogNear: 45, fogFar: 230, sun: 0xa9bcff, sunI: 1.15, dir: [0.4, 0.8, -0.45], hemiSky: 0x5a66c8, hemiGround: 0x3a2f5e, hemiI: 0.95, env: 0.16, exposure: 1.08, ground: 0x2c4a52, cloud: 0x3b4190, night: true },
-  docks:   { skyTop: 0x62758f, skyBot: 0xb9c5d3, fog: 0xa9b6c6, fogNear: 45, fogFar: 230, sun: 0xe4ebf4, sunI: 1.7, dir: [0.3, 0.86, -0.4], hemiSky: 0xc8d3e0, hemiGround: 0x8d98a8, hemiI: 1.35, env: 0.5, exposure: 1.06, ground: 0x6f9a86, cloud: 0xc2ccd8, rain: true },
-  site:    { skyTop: 0x3f8be0, skyBot: 0xd6eafc, fog: 0xd9e6f0, fogNear: 75, fogFar: 320, sun: 0xffe7bf, sunI: 3.1, dir: [-0.5, 0.72, -0.48], hemiSky: 0xd6e6ff, hemiGround: 0xc9a77a, hemiI: 0.95, env: 0.45, exposure: 0.97, ground: 0xb9b07a, cloud: 0xffffff },
-  beach:   { skyTop: 0x1f9df0, skyBot: 0xc7f2ff, fog: 0xc9f0ff, fogNear: 90, fogFar: 360, sun: 0xfffbea, sunI: 3.4, dir: [0.42, 0.8, 0.45], hemiSky: 0xd2f0ff, hemiGround: 0xf3dfaa, hemiI: 1.15, env: 0.55, exposure: 1.0, ground: 0xf0dca4, cloud: 0xffffff },
+  oldtown: { skyTop: 0x2f7fd8, skyBot: 0xffe6c4, fog: 0xf0dcc6, fogNear: 60, fogFar: 330, glow: 0xffd08a, sun: 0xffd6a0, sunI: 4.6, dir: [-0.62, 0.66, 0.36], hemiSky: 0xbccbee, hemiGround: 0xffcf9a, hemiI: 1.5, env: 0.35, exposure: 1.0, cloudLit: 0xfff3de, cloudDark: 0xb7b9de, shade: 1 },
+  market:  { skyTop: 0x2182e6, skyBot: 0xe8f4f4, fog: 0xe6eee6, fogNear: 65, fogFar: 340, glow: 0xffe9b8, sun: 0xffe6b8, sunI: 4.7, dir: [0.5, 0.78, 0.36], hemiSky: 0xc0d4f4, hemiGround: 0xffd3a4, hemiI: 1.45, env: 0.35, exposure: 1.0, cloudLit: 0xffffff, cloudDark: 0xb4c8ea, shade: 1 },
+  park:    { skyTop: 0x3a96e4, skyBot: 0xe9f7dc, fog: 0xddf0d2, fogNear: 50, fogFar: 300, glow: 0xfff0b0, sun: 0xffeab8, sunI: 4.4, dir: [-0.5, 0.7, -0.5], hemiSky: 0xb8dcff, hemiGround: 0xc8e08a, hemiI: 1.3, env: 0.35, exposure: 1.0, cloudLit: 0xffffff, cloudDark: 0xb4d0e4, shade: 1 },
+  harbour: { skyTop: 0x1a78dc, skyBot: 0xdcf2f6, fog: 0xd2eaf2, fogNear: 80, fogFar: 380, glow: 0xffefcc, sun: 0xffeccb, sunI: 4.6, dir: [0.55, 0.72, -0.42], hemiSky: 0xb0d6ff, hemiGround: 0xc2dce6, hemiI: 1.3, env: 0.4, exposure: 1.0, cloudLit: 0xffffff, cloudDark: 0xacc6e6, shade: 1 },
+  hills:   { skyTop: 0x4b5fc4, skyBot: 0xffb27c, fog: 0xf7b78e, fogNear: 60, fogFar: 340, glow: 0xffa050, sun: 0xffa860, sunI: 5.0, dir: [-0.76, 0.36, 0.55], hemiSky: 0xcdb8dc, hemiGround: 0xf0a884, hemiI: 1.75, env: 0.3, exposure: 1.02, cloudLit: 0xffc08a, cloudDark: 0x9a7ab8, shade: 0.6 },
+  night:   { skyTop: 0x060a2a, skyBot: 0x3a2f86, fog: 0x231f62, fogNear: 40, fogFar: 260, glow: 0x4a3aa0, sun: 0xa6b8ff, sunI: 2.0, dir: [0.4, 0.8, -0.45], hemiSky: 0x7d8ce0, hemiGround: 0x9a6a8a, hemiI: 1.9, env: 0.2, exposure: 1.15, cloudLit: 0x4a4aa4, cloudDark: 0x1c1c58, night: true, wet: 0.7, shade: 0 },
+  docks:   { skyTop: 0x4a6484, skyBot: 0xb4c0c8, fog: 0x9fb0bc, fogNear: 34, fogFar: 240, glow: 0xd8dcd4, sun: 0xe0e8f0, sunI: 1.9, dir: [0.3, 0.86, -0.4], hemiSky: 0xbccfe4, hemiGround: 0x8a98a8, hemiI: 1.75, env: 0.5, exposure: 1.02, cloudLit: 0xaebac8, cloudDark: 0x66788e, rain: true, wet: 1, shade: 0 },
+  site:    { skyTop: 0x3a86d8, skyBot: 0xffe9c6, fog: 0xf0dfc4, fogNear: 60, fogFar: 330, glow: 0xffd89a, sun: 0xffdaa0, sunI: 4.6, dir: [-0.55, 0.7, -0.46], hemiSky: 0xc2d0f0, hemiGround: 0xe6b684, hemiI: 1.4, env: 0.35, exposure: 0.98, cloudLit: 0xfff6e6, cloudDark: 0xbcbcd6, shade: 1 },
+  beach:   { skyTop: 0x0f86ea, skyBot: 0xd2f6f6, fog: 0xccf0f4, fogNear: 90, fogFar: 400, glow: 0xfff4cc, sun: 0xfff0cc, sunI: 4.7, dir: [0.46, 0.76, 0.46], hemiSky: 0xb4e0ff, hemiGround: 0xffe2a6, hemiI: 1.3, env: 0.4, exposure: 1.0, cloudLit: 0xffffff, cloudDark: 0xaed4ec, shade: 0.6 },
 };
 
 export const QUALITY = {
-  low:    { name: "low", ratio: 1, shadows: false, shadowSize: 0, post: false, scenery: 0.5, aniso: 2, far: 230 },
-  medium: { name: "medium", ratio: 1.5, shadows: true, shadowSize: 1024, post: false, scenery: 0.8, aniso: 4, far: 300 },
-  high:   { name: "high", ratio: 2, shadows: true, shadowSize: 2048, post: true, scenery: 1, aniso: 8, far: 360 },
+  low:    { name: "low", ratio: 1, shadows: false, shadowSize: 0, post: false, detail: 0, scenery: 0.5, aniso: 2, far: 230, near: 40 },
+  medium: { name: "medium", ratio: 1.5, shadows: true, shadowSize: 1024, post: false, detail: 1, scenery: 0.8, aniso: 4, far: 300, near: 62 },
+  high:   { name: "high", ratio: 2, shadows: true, shadowSize: 2048, post: true, detail: 2, scenery: 1, aniso: 8, far: 400, near: 85 },
 };
 
 const SkyShader = {
-  uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, night: { value: 0 }, time: toy.time },
+  uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, night: { value: 0 }, over: { value: 0 }, time: film.time },
   vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = (projectionMatrix * p).xyww; }`,
   fragmentShader: `
-    uniform vec3 top, bot, haze, sunDir, sunCol; uniform float night, time; varying vec3 vDir;
+    uniform vec3 top, bot, haze, sunDir, sunCol; uniform float night, time, over; varying vec3 vDir;
     float hash(vec3 p){ p = fract(p * 0.3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-    ${NOISE}
-    float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * toyNoise(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
+    ${FILM_NOISE}
     void main(){
-      vec3 d = normalize(vDir);
-      float h = clamp(d.y * 1.15 + 0.08, 0.0, 1.0);
-      vec3 c = mix(bot, top, pow(h, 0.62));
-      float s = max(dot(d, normalize(sunDir)), 0.0);
-      c += sunCol * pow(s, 5.0) * 0.14 * (1.0 - night * 0.7);
-      if (d.y > 0.02) { // thin high clouds, drifting
-        vec2 uv = d.xz / (d.y + 0.2) * 1.3 + time * 0.006;
-        float w = smoothstep(0.5, 0.82, fbm(uv * vec2(1.0, 2.3)));
-        c = mix(c, mix(vec3(1.0), sunCol, 0.35) * (1.0 - night * 0.72), w * 0.22 * smoothstep(0.04, 0.34, d.y));
+      vec3 d = normalize(vDir), sd = normalize(sunDir);
+      float h = clamp(d.y, 0.0, 1.0), s = max(dot(d, sd), 0.0);
+      vec3 c = mix(bot, top, 1.0 - exp(-h * 3.6)); c = mix(c, top * 0.8, smoothstep(0.4, 1.0, h) * 0.5);
+      c = mix(c, haze, exp(-h * 16.0) * 0.6);
+      float low = 1.0 - smoothstep(0.0, 0.7, h);
+      c += sunCol * (pow(s, 5.0) * 0.20 * (0.5 + low) + pow(s, 28.0) * 0.18) * (1.0 - night * 0.75) * (1.0 - over * 0.8);
+      if (d.y > 0.02) { // thin high clouds in long brush strokes, drifting
+        vec2 uv = d.xz / (d.y + 0.22) * 1.15 + time * 0.005; uv += vec2(fNoise(uv * 1.1), fNoise(uv * 1.1 + 5.0)) * 0.8;
+        float w = smoothstep(0.42, 0.85, fFbm(uv * vec2(0.8, 2.8)));
+        c = mix(c, mix(vec3(1.0), sunCol, 0.45) * (1.0 - night * 0.76) * (1.0 - over * 0.35), w * (0.30 + over * 0.4) * smoothstep(0.05, 0.4, d.y));
       }
       if (night > 0.5) {
-        vec3 g = floor(d * 150.0);
-        float st = step(0.9962, hash(g)) * smoothstep(0.02, 0.3, d.y);
-        c += vec3(st) * (0.45 + 0.55 * sin(time * 2.0 + hash(g + 3.0) * 40.0)) * 1.3;
-        float moon = smoothstep(0.9982, 0.9986, s);
-        float bite = smoothstep(0.9986, 0.999, max(dot(d, normalize(sunDir + vec3(0.03, 0.012, 0.0))), 0.0));
-        c += vec3(0.95, 0.97, 1.0) * (moon * (1.0 - bite * 0.85) * 1.6 + pow(s, 60.0) * 0.22);
-      } else c += sunCol * (smoothstep(0.9991, 0.9995, s) * 2.6 + pow(s, 220.0) * 0.7);
-      c = mix(c, haze, pow(1.0 - clamp(d.y, 0.0, 1.0), 14.0) * 0.45);
+        vec3 g = floor(d * 170.0);
+        float st = step(0.9958, hash(g)) * smoothstep(0.02, 0.3, d.y);
+        c += vec3(0.9, 0.93, 1.0) * st * (0.4 + 0.6 * sin(time * 2.0 + hash(g + 3.0) * 40.0)) * 1.4;
+        float moon = smoothstep(0.9966, 0.9969, s), bite = smoothstep(0.9969, 0.9973, max(dot(d, normalize(sd + vec3(0.03, 0.012, 0.0))), 0.0));
+        c += vec3(1.0, 0.95, 0.82) * (moon * (1.0 - bite * 0.88) * 1.5 + pow(s, 60.0) * 0.3);
+      } else c += sunCol * (smoothstep(0.9984, 0.9990, s) * 6.0 + pow(s, 260.0) * 1.1) * (1.0 - over);
       gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
 };
-
-// One pass over the finished picture: blur above and below a sharp band (like a photo of a
-// model town), darker corners, a touch more colour.
-const FinishShader = {
-  uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, focus: { value: 0.5 }, blur: { value: 1 }, sat: { value: 1.22 }, vig: { value: 0.32 } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `
-    uniform sampler2D tDiffuse; uniform vec2 res; uniform float focus, blur, sat, vig; varying vec2 vUv;
-    void main(){
-      float d = abs(vUv.y - focus);
-      float amt = smoothstep(0.24, 0.6, d) * blur;
-      vec2 px = amt * 2.2 * res.y / 1080.0 / res;
-      vec3 c = texture2D(tDiffuse, vUv).rgb * 0.2;
-      c += texture2D(tDiffuse, vUv + px * vec2( 1.0,  0.35)).rgb * 0.1;
-      c += texture2D(tDiffuse, vUv + px * vec2(-1.0, -0.35)).rgb * 0.1;
-      c += texture2D(tDiffuse, vUv + px * vec2( 0.35, -1.0)).rgb * 0.1;
-      c += texture2D(tDiffuse, vUv + px * vec2(-0.35,  1.0)).rgb * 0.1;
-      c += texture2D(tDiffuse, vUv + px * vec2( 0.75,  0.75) * 1.6).rgb * 0.1;
-      c += texture2D(tDiffuse, vUv + px * vec2(-0.75,  0.75) * 1.6).rgb * 0.1;
-      c += texture2D(tDiffuse, vUv + px * vec2( 0.75, -0.75) * 1.6).rgb * 0.1;
-      c += texture2D(tDiffuse, vUv + px * vec2(-0.75, -0.75) * 1.6).rgb * 0.1;
-      float l = dot(c, vec3(0.299, 0.587, 0.114));
-      c = mix(vec3(l), c, sat);
-      c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);                         // a little more punch
-      c *= mix(vec3(0.965, 0.985, 1.05), vec3(1.035, 1.01, 0.96), l);   // cool shadows, warm lights
-      vec2 q = vUv - 0.5;
-      c *= 1.0 - vig * dot(q, q) * 1.6;
-      gl_FragColor = vec4(c, 1.0);
+// Heaped clouds: many soft balls that melt into each other, bright towards the sun, blue below.
+const CloudShader = {
+  uniforms: { lit: { value: new THREE.Color() }, dark: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, time: film.time },
+  vertexShader: `attribute vec2 puff; varying vec3 vN, vV, vP; varying vec2 vPuff; uniform float time;
+    void main(){ vPuff = puff; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * (normal / vec3(1.0))); vV = normalize(cameraPosition - w.xyz); vP = position + puff.y * 7.0;
+      gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform vec3 lit, dark, haze, sunDir; uniform float time; varying vec3 vN, vV, vP; varying vec2 vPuff; ${FILM_NOISE}
+    void main(){ vec3 n = normalize(vN); float f = fNoise(vP.xy * 2.6 + vP.z * 1.7) * 0.6 + fNoise(vP.zy * 5.6 + vP.x * 3.0) * 0.4;
+      float face = dot(n, normalize(vV)), edge = smoothstep(0.08, 0.62, face - (f - 0.5) * 0.55);
+      float l = dot(n, sunDir) * 0.42 + n.y * 0.22 + vPuff.x * 0.5 + (f - 0.5) * 0.35;
+      vec3 c = mix(dark, lit, smoothstep(-0.12, 0.62, l)); c = mix(c, haze, 0.18 + 0.35 * (1.0 - vPuff.x));
+      c += lit * pow(1.0 - max(face, 0.0), 3.0) * 0.18 * max(0.0, dot(-normalize(vV), sunDir));
+      if (edge < 0.01) discard;
+      gl_FragColor = vec4(c, edge * 0.96);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`,
 };
 
 export function createEngine(canvas, qualityName = "medium") {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xffffff, 60, 300);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.4, 600);
 
-  const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  pm.dispose();
+  // what shiny things mirror: the district's own sky, a bright band of clouds and the ground
+  const pm = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene();
+  const envBall = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sun: { value: new THREE.Color() }, dir: { value: new THREE.Vector3() } },
+    vertexShader: "varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: "varying vec3 d; uniform vec3 top, bot, low, sun, dir; void main(){ vec3 n = normalize(d); vec3 c = n.y > 0.0 ? mix(bot, top, pow(n.y, 0.55)) : mix(bot * 0.8, low, smoothstep(0.0, -0.25, n.y)); c += sun * (smoothstep(0.93, 0.99, dot(n, dir)) * 6.0 + smoothstep(0.35, 0.5, n.y) * smoothstep(0.75, 0.55, n.y) * step(0.2, sin(n.x * 5.0 + n.z * 3.0)) * 0.5); gl_FragColor = vec4(c, 1.0); }" }));
+  envScene.add(envBall);
+  let envTex = null;
+  const makeEnv = (L) => {
+    const u = envBall.material.uniforms;
+    u.top.value.setHex(L.skyTop); u.bot.value.setHex(L.skyBot); u.low.value.setHex(L.hemiGround).multiplyScalar(0.45); u.sun.value.setHex(L.sun).multiplyScalar(L.night ? 0.1 : 1); u.dir.value.set(...L.dir).normalize();
+    const t = pm.fromScene(envScene, 0.02);
+    scene.environment = t.texture; envTex?.dispose(); envTex = t;
+  };
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
   scene.add(hemi);
@@ -149,24 +119,31 @@ export function createEngine(canvas, qualityName = "medium") {
   sky.scale.setScalar(500);
   scene.add(sky);
 
-  // puffy clouds far away
-  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, fog: false, emissive: 0xffffff, emissiveIntensity: 0.35 });
-  const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), cloudMat, 90);
-  clouds.frustumCulled = false;
+  // heaped clouds far away: a flat foot, a few big heaps, small ones on top
+  const cloudMat = new THREE.ShaderMaterial({ ...CloudShader, uniforms: THREE.UniformsUtils.clone(CloudShader.uniforms), transparent: true, depthWrite: false, fog: false });
+  cloudMat.uniforms.time = film.time;
+  const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), cloudMat, 230);
+  clouds.frustumCulled = false; clouds.renderOrder = -9;
   {
-    const m = new THREE.Matrix4(), p = new THREE.Vector3(), s = new THREE.Vector3(), qn = new THREE.Quaternion();
-    let n = 0, seed = 7;
+    const m = new THREE.Matrix4(), p = new THREE.Vector3(), s = new THREE.Vector3(), qn = new THREE.Quaternion(), puff = new Float32Array(230 * 2);
+    let n = 0, seed = 11;
     const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let c = 0; c < 18; c++) {
-      const a = r() * Math.PI * 2, dist = 300 + r() * 120, y = 70 + r() * 70, big = 14 + r() * 16;
-      for (let k = 0; k < 5; k++) {
-        p.set(Math.cos(a) * dist + (k - 2) * big * 0.7, y + (k % 2) * big * 0.18 - Math.abs(k - 2) * big * 0.12, Math.sin(a) * dist + (r() - 0.5) * big);
-        const sz = big * (1 - Math.abs(k - 2) * 0.22);
-        s.set(sz, sz * 0.62, sz * 0.8);
-        clouds.setMatrixAt(n++, m.compose(p, qn, s));
+    for (let c = 0; c < 15; c++) {
+      const a = (c / 15) * Math.PI * 2 + r() * 0.3, far = c % 3 === 0, dist = far ? 430 : 330 + r() * 60, y = (far ? 52 : 95) + r() * 46, W = (far ? 80 : 44) + r() * 46, k = 13 + Math.floor(r() * 3);
+      const tx = -Math.sin(a), tz = Math.cos(a), list = [];
+      for (let i = 0; i < k; i++) {
+        const u = i < 6 ? (i / 5) * 2 - 1 : (r() * 2 - 1) * 0.62, up = i < 6 ? 0 : r(), big = (i < 6 ? 0.23 : 0.27) * W * (1 - Math.abs(u) * 0.45) * (1 - up * 0.3);
+        list.push([u * W * 0.52, up * W * 0.34 * (1 - u * u) + big * 0.3, (r() - 0.5) * W * 0.12 - up * 4, big, 0.25 + up * 0.75]);
+      }
+      list.sort((q, w) => w[2] - q[2]); // the ones at the back first
+      for (const [u, v, w, big, lit] of list) {
+        if (n >= 230) break;
+        p.set(Math.cos(a) * (dist + w) + tx * u, y + v, Math.sin(a) * (dist + w) + tz * u); s.set(big * 1.12, big * 0.92, big * 1.12);
+        puff[n * 2] = lit; puff[n * 2 + 1] = r(); clouds.setMatrixAt(n++, m.compose(p, qn, s));
       }
     }
     clouds.count = n;
+    clouds.geometry.setAttribute("puff", new THREE.InstancedBufferAttribute(puff, 2));
   }
   scene.add(clouds);
 
@@ -200,10 +177,8 @@ export function createEngine(canvas, qualityName = "medium") {
     renderer, scene, camera, sun, hemi, sky, clouds, rain,
     quality: QUALITY[qualityName] ?? QUALITY.medium,
     look: LOOKS.oldtown,
-    composer: null, finish: null, bloom: null,
+    post: null, blur: 1, focus: 8,
     w: 1, h: 1, portrait: false, time: 0,
-    /** The focus height on screen for the miniature blur (0 bottom .. 1 top). */
-    focusY: 0.42,
   };
 
   eng.setLook = (name) => {
@@ -218,15 +193,18 @@ export function createEngine(canvas, qualityName = "medium") {
     sun.color.setHex(L.sun); sun.intensity = L.sunI;
     dirV.set(...L.dir).normalize();
     scene.environmentIntensity = L.env;
+    if (eng.envOf !== L) { eng.envOf = L; makeEnv(L); }
     renderer.toneMappingExposure = L.exposure;
     const u = sky.material.uniforms;
-    u.top.value.setHex(L.skyTop); u.bot.value.setHex(L.skyBot); u.sunDir.value.copy(dirV); u.sunCol.value.setHex(L.sun); u.night.value = L.night ? 1 : 0;
+    u.top.value.setHex(L.skyTop); u.bot.value.setHex(L.skyBot); u.sunDir.value.copy(dirV); u.sunCol.value.setHex(L.sun); u.night.value = L.night ? 1 : 0; u.over.value = L.rain ? 1 : 0;
     u.haze.value.setHex(L.fog);
-    toy.rim.value.setHex(L.hemiSky).multiplyScalar(L.night ? 0.55 : 0.5);
-    toy.night = !!L.night;
-    if (eng.bloom) { eng.bloom.threshold = L.night ? 1.05 : 1.7; eng.bloom.strength = L.night ? 0.22 : 0.1; eng.bloom.radius = L.night ? 0.4 : 0.45; }
+    film.rim.value.setHex(L.hemiSky).multiplyScalar(L.night ? 0.55 : 0.42); film.glow.value.setHex(L.glow); film.sunDir.value.copy(dirV); film.sky.value.setHex(L.skyBot).lerp(u.top.value, 0.25);
+    film.night.value = L.night ? 1 : 0; film.clouds.value = L.shade; film.wind.value = L.rain ? 1.7 : 1; film.wet.value = L.wet ?? 0;
+    look.night = !!L.night;
+    if (eng.post) eng.post.bloom = L.night ? 0.2 : 0.1;
     applyLook();
-    cloudMat.color.setHex(L.cloud); cloudMat.emissive.setHex(L.cloud); cloudMat.emissiveIntensity = L.night ? 0.05 : 0.38;
+    const cu = cloudMat.uniforms;
+    cu.lit.value.setHex(L.cloudLit); cu.dark.value.setHex(L.cloudDark); cu.haze.value.setHex(L.skyBot); cu.sunDir.value.copy(dirV);
     rain.visible = !!L.rain;
     renderer.setClearColor(L.fog);
   };
@@ -244,20 +222,10 @@ export function createEngine(canvas, qualityName = "medium") {
       c.left = -34; c.right = 34; c.top = 34; c.bottom = -34; c.near = 10; c.far = 220;
       c.updateProjectionMatrix();
     }
-    eng.composer?.dispose?.();
-    eng.composer = null; eng.bloom = null;
-    toy.post = Q.post;
-    if (Q.post) {
-      const rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType });
-      const comp = new EffectComposer(renderer, rt);
-      comp.addPass(new RenderPass(scene, camera));
-      eng.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.7, 1.5);
-      comp.addPass(eng.bloom);
-      comp.addPass(new OutputPass());
-      eng.finish = new ShaderPass(FinishShader);
-      comp.addPass(eng.finish);
-      eng.composer = comp;
-    }
+    eng.post?.dispose();
+    eng.post = Q.post ? new Post(renderer, true, 14) : null;
+    look.post = Q.post;
+    setFilmDetail(Q.detail);
     scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
     eng.setLook(Object.keys(LOOKS).find((k) => LOOKS[k] === eng.look));
     eng.resize(true);
@@ -271,16 +239,12 @@ export function createEngine(canvas, qualityName = "medium") {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    if (eng.composer) {
-      eng.composer.setPixelRatio(renderer.getPixelRatio());
-      eng.composer.setSize(w, h);
-      eng.finish.uniforms.res.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
-    }
     return true;
   };
 
   /** Keeps sky and shadows centred on what the player looks at. */
   eng.follow = (x, y, z) => {
+    film.hero.value.set(x, y, z);
     sky.position.copy(camera.position);
     clouds.position.set(camera.position.x, 0, camera.position.z);
     if (eng.quality.shadows) {
@@ -301,19 +265,17 @@ export function createEngine(canvas, qualityName = "medium") {
   eng.warm = () => {
     const was = renderer.getRenderTarget();
     try {
-      renderer.setRenderTarget(eng.composer ? eng.composer.renderTarget1 : null);   // "high" draws into the finish pass first
+      renderer.setRenderTarget(eng.post ? eng.post.main : null);   // "high" draws into the finish pass first
       renderer.compile(scene, camera);
     } catch { /* the first picture compiles them then */ }
     renderer.setRenderTarget(was);
   };
 
   eng.render = (dt = 0.016) => {
-    eng.time += dt; toy.time.value = eng.time;
+    eng.time += dt; film.time.value = eng.time;
     moveRain(dt);
-    if (eng.composer) {
-      eng.finish.uniforms.focus.value = eng.focusY;
-      eng.composer.render(dt);
-    } else renderer.render(scene, camera);
+    if (eng.post) { eng.post.blur = eng.blur; eng.post.render(scene, camera, eng.focus, look.night ? 1 : 0, eng.time); }
+    else renderer.render(scene, camera);
   };
 
   eng.setQuality(qualityName);
@@ -323,15 +285,16 @@ export function createEngine(canvas, qualityName = "medium") {
 
 /** The materials everything shares. */
 export function createMaterials() {
-  const matte = toyPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }));
-  const gloss = toyPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.05 }), { grass: false, rim: 1.3 });
-  const metal = toyPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.85 }), { grass: false, rim: 0.6 });
+  const matte = filmPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 }));
+  const gloss = filmPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.05, envMapIntensity: 1.6 }), { rim: 1.3 });
+  const metal = filmPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.72, envMapIntensity: 3.6 }), { rim: 0.6 });
   const glass = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.42, depthWrite: false });
-  const glow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
   const lit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0 });
-  toy.mats = { matte, gloss, metal, glass, glow, lit };
+  const road = filmPatch(new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0, envMapIntensity: 1.5 }), { rim: 0.35, road: true });
+  look.mats = { road, matte, gloss, metal, glass, glow, lit, depth: filmDepth() };
   applyLook();
-  return { matte, gloss, metal, glass, glow, lit };
+  return look.mats;
 }
 
 /** The sea: moving ripples, sky on the flat parts, sun glitter and a few foam flecks. */
@@ -353,8 +316,8 @@ export function createWater(look) {
       #include <common>
       #include <fog_pars_fragment>
       uniform float time; uniform vec3 deep, shallow, skyCol, sunDir, sunCol; varying vec3 vW;
-      ${NOISE}
-      float H(vec2 q){ return toyNoise(q * 0.32 + vec2(time * 0.22, time * 0.16)) + 0.5 * toyNoise(q * 0.85 - vec2(time * 0.28, -time * 0.2)) + 0.1 * sin(q.x * 0.45 + q.y * 0.27 + time * 1.1); }
+      ${FILM_NOISE}
+      float H(vec2 q){ return fNoise(q * 0.32 + vec2(time * 0.22, time * 0.16)) + 0.5 * fNoise(q * 0.85 - vec2(time * 0.28, -time * 0.2)) + 0.1 * sin(q.x * 0.45 + q.y * 0.27 + time * 1.1); }
       void main(){
         vec2 p = vW.xz; float e = 0.4;
         float h0 = H(p), hx = H(p + vec2(e, 0.0)), hz = H(p + vec2(0.0, e));
@@ -365,7 +328,7 @@ export function createWater(look) {
         vec3 c = mix(deep, shallow, smoothstep(0.5, 1.15, h0));
         c = mix(c, skyCol, fr * 0.7);
         c += sunCol * pow(max(dot(reflect(-v, n), sunDir), 0.0), 180.0) * 1.5;
-        float foam = smoothstep(1.3, 1.38, h0 + 0.25 * toyNoise(p * 2.4 + time * 0.4)) * (1.0 - far);
+        float foam = smoothstep(1.3, 1.38, h0 + 0.25 * fNoise(p * 2.4 + time * 0.4)) * (1.0 - far);
         c = mix(c, vec3(1.0), foam * 0.75);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -373,6 +336,6 @@ export function createWater(look) {
         #include <fog_fragment>
       }`,
   });
-  mat.uniforms.time = toy.time;
+  mat.uniforms.time = film.time;
   return mat;
 }

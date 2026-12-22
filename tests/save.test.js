@@ -40,4 +40,28 @@ describe("saves", () => {
     m.fitPart("chunky");
     expect(m.save.data.parts.tyres).toBe("");
   });
+  it("how the courier looks is free; what the shop sells still has to be bought", async () => {
+    const m = await load({ ...OLD, coins: 0 });
+    for (const [kind, id] of [["skin", "deep"], ["eyes", "green"], ["face", "glasses"], ["hair", "bun"], ["hairCol", "ginger"], ["wear", "rain"], ["hat", "none"]]) {
+      expect(m.owns(kind, id), `${kind} ${id}`).toBe(true);
+      m.wear(kind, id);
+      expect(m.save.data.look[kind]).toBe(id);
+    }
+    expect(m.owns("bike", "racer") || m.owns("hat", "crown")).toBe(false);
+    expect(m.buy("bike", "racer")).toBe(false);
+  });
+  it("a whole look travels in the five words the relay passes on", async () => {
+    const { packLook, cleanLook, SHOP } = await import("../src/data/bikes.js");
+    const word = (v) => typeof v === "string" && v.length <= 12 && /^[a-z][a-z0-9_]*$/.test(v);   // relay/worker.js
+    const kinds = Object.keys(cleanLook({}));
+    for (let n = 0; n < 60; n++) {
+      const look = Object.fromEntries(kinds.map((k, i) => { const ids = Object.keys(SHOP[k]); return [k, ids[(n * 7 + i * 3) % ids.length]]; }));
+      const sent = packLook(look);
+      expect(Object.keys(sent).sort()).toEqual(["bell", "bike", "hat", "jersey", "paint"]);
+      expect(Object.values(sent).every(word), JSON.stringify(sent)).toBe(true);
+      expect(cleanLook(sent)).toEqual(look);
+    }
+    expect(cleanLook({ bike: "bmx", bell: "ding" }).bell).toBe("ding");       // from an older game
+    expect(cleanLook({ bell: "bzzzzzzz" })).toEqual(cleanLook({}));           // nonsense
+  });
 });

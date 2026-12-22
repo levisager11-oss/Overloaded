@@ -42,6 +42,9 @@ export const ICON = {
   box: svg('<path d="M3.500 8L12 3.500 20.500 8v8.500L12 21l-8.500-4.500zM3.500 8L12 12.500 20.500 8M12 12.500V21"/>'),
   hat: svg('<path d="M3 17.500h18M6.500 17.500V11a5.500 5.500 0 0 1 11 0v6.500"/>'),
   shirt: svg('<path d="M8.500 4L4 6.500 5.500 10.500 8 9.500V20h8V9.500l2.500 1L20 6.500 15.500 4a3.500 3.500 0 0 1-7 0z"/>'),
+  face: svg('<circle cx="12" cy="12" r="8.500"/><path d="M8.500 10v.6M15.500 10v.6M8 14.200c1.100 1.600 2.400 2.300 4 2.300s2.900-.7 4-2.300"/>'),
+  hair: svg('<path d="M4.500 20v-8a7.500 7.500 0 0 1 15 0v8"/><path d="M8.500 20v-6c3.500 0 6-1.500 7-4 .3 1.500 0 2.500 0 4v6"/>'),
+  dice: svg('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="3.200"/>'),
   drop: svg('<path d="M12 3.500s6 6.300 6 10.500a6 6 0 0 1-12 0c0-4.200 6-10.500 6-10.500z"/>'),
 };
 export const star = (level = 0, cls = "") => el(`span`, { html: `<svg class="star ${level ? "m" + level : ""} ${cls}" viewBox="0 0 24 24"><path d="${STAR_PATH}"/></svg>` }).firstChild;

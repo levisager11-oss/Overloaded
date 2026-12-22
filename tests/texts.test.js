@@ -29,6 +29,7 @@ describe("texts", () => {
       ...Object.keys(SHOP.bike).flatMap((b) => [`bike.${b}`, `bike.${b}.sub`]),
       ...Object.keys(SHOP.hat).map((h) => `hat.${h}`),
       ...Object.keys(SHOP.bell).map((b) => `bell.${b}`),
+      ...["skin", "eyes", "face", "hair", "hairCol", "wear"].flatMap((k) => Object.keys(SHOP[k]).map((id) => `${k}.${id}`)),
       ...Object.keys(SHOP.part).flatMap((p) => [`part.${p}`, `part.${p}.sub`]),
     ];
     expect(need.filter((k) => !EN[k])).toEqual([]);
