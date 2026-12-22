@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { makeParcel } from "../render/parcelModels.js";
 import { createRider } from "../render/rider.js";
 import { headGeometry, FACE } from "../render/riderBody.js";
-import { Builder, G, KIND } from "../render/builder.js";
+import { Builder, G, KIND, withShapes } from "../render/builder.js";
 import { film } from "../render/film.js";
 import { PARCEL_IDS, PARCELS } from "../data/parcels.js";
 import { DEFAULT_LOOK, PAINTS, JERSEYS, PARTS } from "../data/bikes.js";
@@ -106,7 +106,7 @@ function one(key) {
   const keep = [film.night.value, film.clouds.value, film.wet.value, film.wind.value, film.rim.value.getHex(), film.hero.value.y];
   film.night.value = 0; film.clouds.value = 0; film.wet.value = 0; film.wind.value = 0; film.rim.value.setHex(0xbcd4f4); film.hero.value.y = -99;
   try {
-    const [m, bin] = stage(key);
+    const [m, bin] = withShapes(1, () => stage(key));
     scene.add(m); m.updateMatrixWorld(true);
     r.render(scene, cam);
     try { made.set(key, r.domElement.toDataURL("image/webp", 0.92)); } catch { /* no picture then */ }

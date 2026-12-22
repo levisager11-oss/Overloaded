@@ -87,6 +87,7 @@ function setWorld(key, makeTrack, lazy = false) {
   if (G.worldKey === key && G.world) return;
   dropWorld();
   G.track = makeTrack();
+  setTheme(THEMES[G.track.theme[0]] ?? "oldtown");   // smoke and sea take their colours from the light
   G.world = createWorld({ eng, mats, track: G.track, seed: hashStr(key.split("#")[0]) % 9973 + 1, lazy });
   eng.scene.add(G.world.group);
   G.worldKey = key;

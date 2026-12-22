@@ -257,7 +257,12 @@ export function createScreens(app) {
       btn(t(ctx.kind === "race" ? "net.again" : "res.again"), () => app.rideAgain(), "red", "again"),
       nextId && ctx.kind === "route" ? btn(t("res.next"), () => app.ride({ kind: "route", routeId: nextId }), "sky", "play") : null,
       btn(t("res.menu"), () => app.toMenu(), "paper")]).filter(Boolean));
-    const page = el(".screen.results", null, el(".center", null, el(".slip.pop", null, el(".slip-in.scroll", null, head, pile, el(`.inkstamp${ok ? ".good" : ""}`, null, stampText), tally, extras), buttons)));
+    const paper = el(".slip-in.scroll", null, head, pile, el(`.inkstamp${ok ? ".good" : ""}`, null, stampText), tally, extras);
+    const page = el(".screen.results", null, el(".center", null, el(".slip.pop", null, paper, buttons)));
+    // on small screens the slip is longer than its place: it rolls on as it is printed, until someone takes hold of it
+    let held = false; for (const e of ["pointerdown", "wheel", "touchstart"]) paper.addEventListener(e, () => { held = true; }, { passive: true });
+    const roll = (to = paper.scrollHeight) => { if (!held) paper.scrollTo({ top: to, behavior: "smooth" }); };
+    new MutationObserver((list) => { if (list.some((m) => m.target !== medals)) roll(); }).observe(paper, { childList: true, subtree: true });
     const banner = (cls, ic, ...kids) => el(`.banner${cls}`, null, ic, el("div", null, ...kids));
     (async () => {
       await wait(350); audio.stamp();
@@ -274,7 +279,8 @@ export function createScreens(app) {
       if (r.clean) { line(t("res.clean"), 0, ".clean").textContent = "✓"; audio.ducked(); await wait(200); }
       const vp = line(t("res.points"), 0, ".total"); await countUp(vp, r.points, 800, undefined, (s) => audio.tally(s));
       if (b.best && r.points > 0) { extras.append(banner(".red", icon("cup"), t("res.record"))); audio.ducked(); }
-      if (route) { // medals slam in
+      if (route) { // medals slam in, at the top of the slip
+        if (paper.scrollTop > 4) { roll(0); await wait(420); }
         for (let k = 1; k <= 3; k++) { const won = b.medal1 >= k, fresh = won && medalFor(route, r.count) >= k; medals.append(star(won ? k : 0, fresh ? "win" : "")); if (fresh) { audio.medal(k); await wait(330); } }
         const next = b.medal1 < 3 ? route.medals[b.medal1] - r.count : 0;
         if (b.medal1 < 3 && next > 0) extras.append(el(".sub", null, t("res.need", { n: next, medal: t(`res.medal${b.medal1 + 1}`) })));
@@ -289,6 +295,7 @@ export function createScreens(app) {
       if (b.firstTime) extras.append(banner(".sun", icon("wrench"), t("res.gift")));
       buttons.style.visibility = "";
       buttons.classList.add("pop");
+      await wait(900); const p = vp.parentElement, top = p.getBoundingClientRect().top - paper.getBoundingClientRect().top + paper.scrollTop; roll(Math.max(0, top - paper.clientHeight * 0.45));   // the points stay in view
     })();
     return page;
   };

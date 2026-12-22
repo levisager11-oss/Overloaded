@@ -20,6 +20,38 @@ export const FILM_NOISE = `
     return mix(mix(fHash(i), fHash(i + vec2(1.0, 0.0)), f.x), mix(fHash(i + vec2(0.0, 1.0)), fHash(i + vec2(1.0, 1.0)), f.x), f.y); }
   float fFbm(vec2 p){ return fNoise(p) * 0.55 + fNoise(p * 2.13 + 7.7) * 0.3 + fNoise(p * 4.6 + 3.1) * 0.15; }`;
 
+// The same below the best level: one look into a small picture of noise instead of a page of sums.
+export const LOW_NOISE = `
+  uniform sampler2D fTex;
+  float fHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+  float fNoise(vec2 p){ vec2 i = floor(p), f = fract(p); return textureLod(fTex, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0, 0.0).r; }
+  float fFbm(vec2 p){ return fNoise(p) * 0.65 + fNoise(p * 2.73 + 7.7) * 0.35; }`;
+// ... and a soft shadow under the courier, which falls away from the sun.
+const LOW_SHADE = `{ vec2 a = vFw.xz - fHero.xz, l = -fSunDir.xz / max(0.35, fSunDir.y) * 1.7; float t = clamp(dot(a, l) / dot(l, l), 0.0, 1.0), d = length(a - l * t);
+      c *= 1.0 - 0.42 * (1.0 - t * 0.45) * smoothstep(0.75, 0.12, d) * step(0.5, vFn.y) * smoothstep(1.2, 0.5, abs(vFw.y - fHero.y)); }`;
+let noiseTex = null;
+/** The little picture of noise LOW_NOISE looks into. */
+export function noise() {
+  if (noiseTex) return noiseTex;
+  const d = new Uint8Array(64 * 64); let s = 7; for (let i = 0; i < d.length; i++) { s = (s * 16807) % 2147483647; d[i] = (s >> 8) & 255; }
+  noiseTex = new THREE.DataTexture(d, 64, 64, THREE.RedFormat); noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping; noiseTex.magFilter = noiseTex.minFilter = THREE.LinearFilter; noiseTex.needsUpdate = true;
+  return noiseTex;
+}
+// Light on weak phones: sun, sky and the glow of the surroundings on dull surfaces, without mirrors.
+const LOW_LIGHT = `
+  {
+    vec3 dl = vec3(0.0);
+    #if NUM_DIR_LIGHTS > 0
+      dl = max(0.0, dot(normal, directionalLights[0].direction)) * directionalLights[0].color;
+    #endif
+    reflectedLight.directDiffuse += dl * BRDF_Lambert(material.diffuseColor);
+    vec3 il = ambientLightColor + PI * envMapIntensity * fSky * (0.62 + 0.38 * vFn.y);
+    #if NUM_HEMI_LIGHTS > 0
+      il += getHemisphereLightIrradiance(hemisphereLights[0], normal);
+    #endif
+    reflectedLight.indirectDiffuse += il * BRDF_Lambert(material.diffuseColor);
+  }`;
+
 const VERT_PARS = `
   attribute vec4 aK; attribute vec2 aUv;
   flat varying vec4 vK; varying vec2 vFuv; varying vec3 vFw; varying vec3 vFn;
@@ -33,11 +65,11 @@ const VERT_SWAY = `
     transformed.x += g * amp; transformed.z += cos(fTime * 1.7 + wp.z * 0.33 + wp.x * 0.6) * amp * 0.6; transformed.y += sin(fTime * 2.3 + wp.x * 1.1 + wp.z) * amp * 0.25;
   }
   #endif`;
-const FRAG_PARS = `
+const FRAG_PARS = (detail) => `
   flat varying vec4 vK; varying vec2 vFuv; varying vec3 vFw; varying vec3 vFn;
   uniform vec3 fRim, fGlow, fSunDir, fSky, fHero; uniform float fTime, fNight, fClouds, fWet;
   float fH = 0.0, fRough = -1.0, fBumpK = 0.0, fMirror = 0.0; vec3 fEmit = vec3(0.0);
-  ${FILM_NOISE}
+  ${detail > 1 ? FILM_NOISE : LOW_NOISE}
   vec3 filmBump(vec3 pos, vec3 n, float h, float k){
     vec3 sx = dFdx(pos), sy = dFdy(pos); vec3 r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1);
     vec2 dh = clamp(vec2(dFdx(h), dFdy(h)) * k, -0.03, 0.03);
@@ -80,6 +112,7 @@ const COLOR = (detail) => `
     int k = int(vK.x + 0.5); vec2 q = vFuv; float fw = max(length(dFdx(q)), length(dFdy(q))), id = vK.z; vec3 c = diffuseColor.rgb;
     float near = 1.0 - smoothstep(0.02, 0.11, fw); // patterns melt into their mean colour before they could flicker
     float vary = 1.0;
+    ${detail > 0 ? "" : "if (fw > 0.11 && k < 15 && k != 7 && k != 9 && k != 12 && k != 13) { vary = 0.95; if (k == 2) c = mix(mix(c, vec3(0.62, 0.55, 0.5), 0.75), c, 0.86); } else"}
     if (k == 1) { float n = fFbm(q * 0.9 + id * 3.7), m = fNoise(q * 6.0); vary = 0.93 + n * 0.16; c *= mix(vec3(1.0), vec3(0.93, 0.9, 0.9), smoothstep(0.58, 0.8, n)); c *= 0.985 + 0.03 * m * near; fH = n * 0.05 + m * 0.012; fBumpK = 0.6 * near; }
     else if (k == 2) { vec4 b = blocks(q, vec2(0.46, 0.17), 0.5); float j = joint(b.xy, vec2(0.46, 0.17), 0.025), r = fHash(b.zw + id); vary = 1.0 + (r - 0.5) * 0.42 * near; c = mix(mix(c, vec3(0.62, 0.55, 0.5), 0.75), c * vec3(1.0, 1.0 - r * 0.1, 1.0 - r * 0.14), mix(0.86, j, near)); fH = j * 0.02; fBumpK = near; }
     else if (k == 3 || k == 4) { vec2 u = k == 3 ? q : q.yx; float row = floor(u.y / 0.24), f = fract(u.y / 0.24), r = fHash(vec2(row, id + 2.0)), gr = fNoise(vec2(u.x * 1.6 + r * 40.0, u.y * 34.0)); float j = smoothstep(0.0, 0.09, min(f, 1.0 - f)); vary = (1.0 + (r - 0.5) * 0.2 * near) * (0.9 + gr * 0.2 * near + 0.1 * (1.0 - near)); c *= mix(0.62, 1.0, mix(0.92, j, near)); fH = j * 0.022 + gr * 0.004; fBumpK = near; }
@@ -123,7 +156,7 @@ const COLOR = (detail) => `
       float f5 = 0.10 + 0.75 * fr * fr * fr; f5 *= 1.0 - lit * 0.55; in3 *= vec3(0.92, 0.98, 1.0); vec3 g = mix(in3, refl, f5); g += refl * smoothstep(0.03, 0.0, abs(fract((p.x * size.x + p.y * size.y * 0.7) * 0.42 + r) - 0.5) - 0.1) * 0.10;
       fEmit = g * mix(0.92, 1.0, lit); c = vec3(0.0); fRough = 0.12; }
     c *= vary;
-    ${detail > 0 ? `c *= mix(1.0, 0.8 + 0.2 * smoothstep(0.3, 0.55, fNoise(vFw.xz * 0.021 + vec2(fTime * 0.012, 0.0)) * 0.7 + fNoise(vFw.xz * 0.055 + 4.0) * 0.3), fClouds);` : ""}
+    ${detail > 0 ? `c *= mix(1.0, 0.8 + 0.2 * smoothstep(0.3, 0.55, fNoise(vFw.xz * 0.021 + vec2(fTime * 0.012, 0.0)) * 0.7 + fNoise(vFw.xz * 0.055 + 4.0) * 0.3), fClouds);` : LOW_SHADE}
     diffuseColor.rgb = c;
   }`;
 
@@ -139,7 +172,7 @@ const ROAD = (detail) => `
     if (k == 0 || k == 4) { // tarmac: patches, cracks, a worn line in the middle
       c = k == 0 ? vec3(0.262, 0.245, 0.242) : vec3(0.105, 0.115, 0.165); vary = 0.86 + big * 0.24 + (fine - 0.5) * 0.3 * near + track * 0.08;
       vec2 pc = floor(q / vec2(3.1, 7.0)); vec2 pf = fract(q / vec2(3.1, 7.0)); float pr = fHash(pc + 3.0); if (pr > 0.86) { vec2 pd = min(pf, 1.0 - pf) * vec2(3.1, 7.0) - vec2(0.35, 1.2); float pa = smoothstep(0.0, 0.03, min(pd.x, pd.y)); vary *= mix(1.0, 0.8, pa) ; vary *= 1.0 - 0.35 * pa * (1.0 - smoothstep(0.03, 0.09, min(pd.x, pd.y))) * near; }
-      float cr = abs(fNoise(q * vec2(0.8, 0.5) + 31.0) - 0.5) + abs(mid - 0.5) * 0.08; float crack = (1.0 - smoothstep(0.004, 0.013, cr)) * step(0.55, fNoise(q * 0.21 + 80.0)); vary *= 1.0 - crack * 0.5 * near; fH = fine * 0.006 - crack * 0.01; fBumpK = near;
+      float cr = abs(fNoise(q * vec2(0.8, 0.5) + 31.0) - 0.5) + abs(mid - 0.5) * 0.08; float crack = (1.0 - smoothstep(0.004, 0.013, cr)) * step(0.55, fNoise(q * 0.21 + 80.0)); vary *= 1.0 - crack * 0.16 * near; fH = fine * 0.006 - crack * 0.004; fBumpK = near;
       vec3 paint = mix(vec3(0.86, 0.84, 0.78), vec3(0.52, 0.56, 0.78), fNight); float worn = smoothstep(0.3, 0.42, fNoise(q * 5.0) * 0.5 + fNoise(q * 17.0) * 0.5);
       float mark = 0.0; if (hw < 7.0) { mark = step(abs(q.x), 0.085) * step(fract(q.y / 6.0), 0.4); mark = max(mark, step(abs(edge - 0.38), 0.06)); } c = mix(c, paint / max(vary, 0.3) * 0.94, mark * mix(0.55, 0.95, worn)); }
     else if (k == 1) { // cobbles, laid in shallow arches
@@ -163,7 +196,7 @@ const ROAD = (detail) => `
     wet = max(wet, fWet * (k == 2 || k == 5 ? 0.4 : 1.0)); if (k == 4) wet = max(wet, 0.8);
     if (wet > 0.0) { float pool = smoothstep(0.50, 0.60, fNoise(q * vec2(0.42, 0.24) + 60.0) * 0.7 + mid * 0.3 + gut * 0.12) * wet; c *= mix(1.0, 0.62, wet * 0.6 + pool * 0.4); if (fRough < 0.0) fRough = 0.86; fRough = mix(mix(fRough, 0.34, wet), 0.045, pool); fBumpK *= 1.0 - pool * 0.96; fMirror = wet * 0.34 + pool * 0.6; }
     c *= vary;
-    ${detail > 0 ? `c *= mix(1.0, 0.8 + 0.2 * smoothstep(0.3, 0.55, fNoise(vFw.xz * 0.021 + vec2(fTime * 0.012, 0.0)) * 0.7 + fNoise(vFw.xz * 0.055 + 4.0) * 0.3), fClouds);` : ""}
+    ${detail > 0 ? `c *= mix(1.0, 0.8 + 0.2 * smoothstep(0.3, 0.55, fNoise(vFw.xz * 0.021 + vec2(fTime * 0.012, 0.0)) * 0.7 + fNoise(vFw.xz * 0.055 + 4.0) * 0.3), fClouds);` : LOW_SHADE}
     diffuseColor.rgb = c;
   }`;
 
@@ -173,9 +206,11 @@ const ROAD = (detail) => `
  */
 export function filmPatch(mat, { rim = 1, road = false } = {}) {
   film.mats.push(mat);
+  const dull = mat.roughness > 0.5;
   mat.onBeforeCompile = (sh) => {
     const D = film.detail;
     Object.assign(sh.uniforms, { fTime: film.time, fWind: film.wind, fHero: film.hero, fRim: film.rim, fGlow: film.glow, fSunDir: film.sunDir, fNight: film.night, fClouds: film.clouds, fSky: film.sky, fWet: film.wet });
+    if (D < 2) sh.uniforms.fTex = { value: noise() };
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", `#include <common>\n${VERT_PARS}`)
       .replace("#include <begin_vertex>", road ? "#include <begin_vertex>" : `#include <begin_vertex>\n${VERT_SWAY}`)
@@ -186,7 +221,7 @@ export function filmPatch(mat, { rim = 1, road = false } = {}) {
         #endif
         vFw = (modelMatrix * fwP).xyz; vFn = normalize(mat3(modelMatrix) * fnO); vK = aK; vFuv = aUv;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", `#include <common>\n${FRAG_PARS}\n${D > 0 && !road ? WINDOW + GOODS : ""}`)
+      .replace("#include <common>", `#include <common>\n${FRAG_PARS(D)}\n${D > 0 && !road ? WINDOW + GOODS : ""}`)
       .replace("#include <color_fragment>", road ? ROAD(D) : COLOR(D))
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n if (fRough >= 0.0) roughnessFactor = fRough; ${road ? "" : "roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.45, fWet * smoothstep(0.4, 0.9, vFn.y));"}`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n ${D > 0 ? "if (fBumpK > 0.01) normal = filmBump(-vViewPosition, normal, fH, fBumpK);" : ""}`)
@@ -199,17 +234,26 @@ export function filmPatch(mat, { rim = 1, road = false } = {}) {
           else if (k == 8) reflectedLight.directDiffuse += diffuseColor.rgb * sc * 0.3 * smoothstep(0.2, -0.7, ndl);
           else if (k == 12) reflectedLight.directDiffuse += diffuseColor.rgb * sc * vec3(0.62, 0.2, 0.12) * smoothstep(-0.5, 0.0, ndl) * (1.0 - smoothstep(0.0, 0.5, ndl)); }
         #endif`}`)
+      .replace("#include <lights_fragment_begin>", D === 0 && dull ? LOW_LIGHT : "#include <lights_fragment_begin>")
+      .replace("#include <lights_fragment_maps>", D === 0 && dull ? "" : D === 1 && dull ? "irradiance += PI * envMapIntensity * fSky * (0.62 + 0.38 * vFn.y);" : "#include <lights_fragment_maps>")
+      .replace("#include <lights_fragment_end>", D === 0 && dull ? "" : "#include <lights_fragment_end>")
       .replace("#include <opaque_fragment>", `{ float tf = 1.0 - saturate(dot(normalize(normal), normalize(vViewPosition)));
+          ${D > 1 ? "" : `if (fMirror > 0.02) { // wet ground and water: the sky, and at night the lights of the street as long streaks
+            vec3 mv = normalize(vFw - cameraPosition); float mf = 1.0 + max(-1.0, mv.y); mf *= mf * mf; float my = clamp(-mv.y * 2.2, 0.0, 1.0);
+            vec3 mc = mix(mix(fRim, fSky, 0.75), fSky * 0.7, my) * (1.0 - fNight * 0.35);
+            ${!dull ? "" : "outgoingLight = mix(outgoingLight, mc, fMirror * (0.12 + 0.7 * mf) * smoothstep(0.7, 0.95, vFn.y));"}
+            if (fNight > 0.5) { float az = atan(mv.x, mv.z) * 34.0, st = fNoise(vec2(az, 3.0 + length(vFw - cameraPosition) * 0.05)); float hu = fHash(vec2(floor(az * 0.5), 5.0));
+              vec3 sc = hu < 0.55 ? vec3(1.0, 0.72, 0.36) : hu < 0.7 ? vec3(1.0, 0.3, 0.6) : hu < 0.85 ? vec3(0.3, 0.85, 1.0) : vec3(0.55, 0.45, 1.0); outgoingLight += sc * smoothstep(0.55, 0.95, st) * (0.6 + 0.4 * fNoise(vFw.xz * 6.0)) * fMirror * (0.15 + 0.6 * mf); } }`}
           outgoingLight += fRim * (tf * tf * tf) * (diffuseColor.rgb * 0.8 + 0.03) * ${rim.toFixed(2)}; outgoingLight += fEmit; }
         #include <opaque_fragment>
-        gl_FragColor.a = 1.0 - fMirror * smoothstep(0.7, 0.95, vFn.y);`)
+        ${D > 1 ? "gl_FragColor.a = 1.0 - fMirror * smoothstep(0.7, 0.95, vFn.y); // the finish pass mirrors the street in these" : ""}`)
       .replace("#include <fog_fragment>", `
         #ifdef USE_FOG
           float fogFactor = smoothstep(fogNear, fogFar, vFogDepth); vec3 fv = normalize(vFw - cameraPosition);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, fGlow, pow(max(dot(fv, fSunDir), 0.0), 5.0) * 0.65), fogFactor);
         #endif`);
   };
-  mat.customProgramCacheKey = () => `film${film.detail}${rim}${road}`;
+  mat.customProgramCacheKey = () => `film${film.detail}${rim}${road}${dull}`;
   return mat;
 }
 

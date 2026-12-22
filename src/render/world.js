@@ -107,7 +107,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
 
   // the base everything stands on: grass, or the sea
   const baseMat = hasSea
-    ? createWater(eng.look)
+    ? createWater()
     : filmPatch(new THREE.MeshStandardMaterial({ color: FAR_COL[track.theme[0]], roughness: 0.95 }));
   const base = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), baseMat);
   base.rotation.x = -Math.PI / 2;
@@ -547,7 +547,12 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
       base.position.x = cam.x; base.position.z = cam.z;
       life.update(s);
       // window bars, pots and other small things only where they can be seen
-      for (let i = 0, a = (s - 30) / CHUNK - 1, b = (s + Q.near) / CHUNK; i < chunks.length; i++) { const f = chunks[i]?.userData.fine; if (f) f.visible = i >= a && i <= b; }
+      for (let i = 0, a = (s - 30) / CHUNK - 1, b = (s + Q.near) / CHUNK; i < chunks.length; i++) {
+        const ch = chunks[i]; if (!ch) continue;
+        if (ch.userData.fine) ch.userData.fine.visible = i >= a && i <= b;
+        const gap = Math.max(0, i * CHUNK - s, s - (i + 1) * CHUNK - 12), tier = gap > Q.reach[0] ? 0 : gap > Q.reach[1] ? 1 : gap > Q.reach[2] ? 2 : 3;
+        if (ch.userData.tier !== tier) { ch.userData.tier = tier; for (const m of ch.children) { const e = m.geometry?.userData.ends; if (e && m !== ch.userData.fine) { m.geometry.setDrawRange(0, e[tier]); m.visible = e[tier] > 0; } } }
+      }
       if (!lazy) return;
       const c = Math.floor(s / CHUNK);
       // the endless shift climbs and dips: the sea keeps a metre below the lowest road in sight

@@ -1,6 +1,7 @@
 // The picture: renderer, light, sky, clouds, shadows and the finish of an animated film.
 import * as THREE from "three";
-import { film, filmPatch, filmDepth, setFilmDetail, FILM_NOISE } from "./film.js";
+import { setShapes } from "./builder.js";
+import { film, filmPatch, filmDepth, setFilmDetail, FILM_NOISE, LOW_NOISE, noise } from "./film.js";
 import { Post } from "./post.js";
 
 const look = { mats: null, post: false, night: false };
@@ -25,10 +26,11 @@ export const LOOKS = {
   beach:   { skyTop: 0x0f86ea, skyBot: 0xd2f6f6, fog: 0xccf0f4, fogNear: 90, fogFar: 400, glow: 0xfff4cc, sun: 0xfff0cc, sunI: 4.7, dir: [0.46, 0.76, 0.46], hemiSky: 0xb4e0ff, hemiGround: 0xffe2a6, hemiI: 1.3, env: 0.4, exposure: 1.0, cloudLit: 0xffffff, cloudDark: 0xaed4ec, shade: 0.6 },
 };
 
+// reach: how far away (metres) medium, small and tiny parts are still drawn; near: the same for the finest things; smooth: how round round things are
 export const QUALITY = {
-  low:    { name: "low", ratio: 1, shadows: false, shadowSize: 0, post: false, detail: 0, scenery: 0.5, aniso: 2, far: 230, near: 40 },
-  medium: { name: "medium", ratio: 1.5, shadows: true, shadowSize: 1024, post: false, detail: 1, scenery: 0.8, aniso: 4, far: 300, near: 62 },
-  high:   { name: "high", ratio: 2, shadows: true, shadowSize: 2048, post: true, detail: 2, scenery: 1, aniso: 8, far: 400, near: 85 },
+  low:    { name: "low", ratio: 1, shadows: false, shadowSize: 0, post: false, detail: 0, scenery: 0.5, aniso: 2, far: 230, near: 32, reach: [90, 42, 24], smooth: 0.6 },
+  medium: { name: "medium", ratio: 1.5, shadows: true, shadowSize: 1024, post: false, detail: 1, scenery: 0.8, aniso: 4, far: 300, near: 55, reach: [170, 80, 45], smooth: 0.8 },
+  high:   { name: "high", ratio: 2, shadows: true, shadowSize: 2048, post: true, detail: 2, scenery: 1, aniso: 8, far: 400, near: 85, reach: [300, 150, 85], smooth: 1 },
 };
 
 const SkyShader = {
@@ -45,11 +47,13 @@ const SkyShader = {
       c = mix(c, haze, exp(-h * 16.0) * 0.6);
       float low = 1.0 - smoothstep(0.0, 0.7, h);
       c += sunCol * (pow(s, 5.0) * 0.20 * (0.5 + low) + pow(s, 28.0) * 0.18) * (1.0 - night * 0.75) * (1.0 - over * 0.8);
+      #ifndef LOW
       if (d.y > 0.02) { // thin high clouds in long brush strokes, drifting
         vec2 uv = d.xz / (d.y + 0.22) * 1.15 + time * 0.005; uv += vec2(fNoise(uv * 1.1), fNoise(uv * 1.1 + 5.0)) * 0.8;
         float w = smoothstep(0.42, 0.85, fFbm(uv * vec2(0.8, 2.8)));
         c = mix(c, mix(vec3(1.0), sunCol, 0.45) * (1.0 - night * 0.76) * (1.0 - over * 0.35), w * (0.30 + over * 0.4) * smoothstep(0.05, 0.4, d.y));
       }
+      #endif
       if (night > 0.5) {
         vec3 g = floor(d * 170.0);
         float st = step(0.9958, hash(g)) * smoothstep(0.02, 0.3, d.y);
@@ -69,7 +73,12 @@ const CloudShader = {
     void main(){ vPuff = puff; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * (normal / vec3(1.0))); vV = normalize(cameraPosition - w.xyz); vP = position + puff.y * 7.0;
       gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: `uniform vec3 lit, dark, haze, sunDir; uniform float time; varying vec3 vN, vV, vP; varying vec2 vPuff; ${FILM_NOISE}
-    void main(){ vec3 n = normalize(vN); float f = fNoise(vP.xy * 2.6 + vP.z * 1.7) * 0.6 + fNoise(vP.zy * 5.6 + vP.x * 3.0) * 0.4;
+    void main(){ vec3 n = normalize(vN);
+      #ifdef LOW
+      float f = 0.5 + 0.22 * sin(vP.x * 5.1 + vP.z * 3.3) * sin(vP.y * 5.7 + vP.x * 2.1);
+      #else
+      float f = fNoise(vP.xy * 2.6 + vP.z * 1.7) * 0.6 + fNoise(vP.zy * 5.6 + vP.x * 3.0) * 0.4;
+      #endif
       float face = dot(n, normalize(vV)), edge = smoothstep(0.08, 0.62, face - (f - 0.5) * 0.55);
       float l = dot(n, sunDir) * 0.42 + n.y * 0.22 + vPuff.x * 0.5 + (f - 0.5) * 0.35;
       vec3 c = mix(dark, lit, smoothstep(-0.12, 0.62, l)); c = mix(c, haze, 0.18 + 0.35 * (1.0 - vPuff.x));
@@ -123,6 +132,7 @@ export function createEngine(canvas, qualityName = "medium") {
   const cloudMat = new THREE.ShaderMaterial({ ...CloudShader, uniforms: THREE.UniformsUtils.clone(CloudShader.uniforms), transparent: true, depthWrite: false, fog: false });
   cloudMat.uniforms.time = film.time;
   const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), cloudMat, 230);
+  const cloudShape = (detail) => { if (clouds.userData.detail === detail) return; const g = new THREE.IcosahedronGeometry(1, detail), old = clouds.geometry; if (old.attributes.puff) g.setAttribute("puff", old.attributes.puff); clouds.geometry = g; clouds.userData.detail = detail; };
   clouds.frustumCulled = false; clouds.renderOrder = -9;
   {
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), s = new THREE.Vector3(), qn = new THREE.Quaternion(), puff = new Float32Array(230 * 2);
@@ -205,6 +215,7 @@ export function createEngine(canvas, qualityName = "medium") {
     applyLook();
     const cu = cloudMat.uniforms;
     cu.lit.value.setHex(L.cloudLit); cu.dark.value.setHex(L.cloudDark); cu.haze.value.setHex(L.skyBot); cu.sunDir.value.copy(dirV);
+    seaLook(L);
     rain.visible = !!L.rain;
     renderer.setClearColor(L.fog);
   };
@@ -225,7 +236,9 @@ export function createEngine(canvas, qualityName = "medium") {
     eng.post?.dispose();
     eng.post = Q.post ? new Post(renderer, true, 14) : null;
     look.post = Q.post;
-    setFilmDetail(Q.detail);
+    setFilmDetail(Q.detail); setShapes(Q.smooth);
+    cloudShape(Q.detail + 1);
+    for (const m of [sky.material, cloudMat]) { m.defines = Q.detail ? {} : { LOW: "" }; m.needsUpdate = true; }
     scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
     eng.setLook(Object.keys(LOOKS).find((k) => LOOKS[k] === eng.look));
     eng.resize(true);
@@ -298,13 +311,16 @@ export function createMaterials() {
 }
 
 /** The sea: moving ripples, sky on the flat parts, sun glitter and a few foam flecks. */
-export function createWater(look) {
+const sea = { deep: { value: new THREE.Color() }, shallow: { value: new THREE.Color() }, skyCol: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() } };
+/** The sea's colours follow the district (endless tours pass through several). */
+function seaLook(L) {
+  sea.deep.value.setHex(L.night ? 0x10204f : L.rain ? 0x33647e : 0x1f8ecf); sea.shallow.value.setHex(L.night ? 0x2a4a8c : L.rain ? 0x7fa9b4 : 0x6fdcec);
+  sea.skyCol.value.setHex(L.skyBot); sea.sunDir.value.set(...L.dir).normalize(); sea.sunCol.value.setHex(L.sun).multiplyScalar(L.rain ? 0.25 : 1);
+}
+export function createWater() {
   const mat = new THREE.ShaderMaterial({
     fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
-      deep: { value: new THREE.Color(look.night ? 0x10204f : 0x1f8ecf) }, shallow: { value: new THREE.Color(look.night ? 0x2a4a8c : 0x6fdcec) },
-      skyCol: { value: new THREE.Color(look.skyBot) }, sunDir: { value: new THREE.Vector3(...look.dir).normalize() }, sunCol: { value: new THREE.Color(look.sun) }, time: { value: 0 },
-    }]),
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...sea, time: film.time },
     vertexShader: `
       #include <common>
       #include <fog_pars_vertex>
@@ -316,7 +332,7 @@ export function createWater(look) {
       #include <common>
       #include <fog_pars_fragment>
       uniform float time; uniform vec3 deep, shallow, skyCol, sunDir, sunCol; varying vec3 vW;
-      ${FILM_NOISE}
+      ${film.detail > 1 ? FILM_NOISE : LOW_NOISE}
       float H(vec2 q){ return fNoise(q * 0.32 + vec2(time * 0.22, time * 0.16)) + 0.5 * fNoise(q * 0.85 - vec2(time * 0.28, -time * 0.2)) + 0.1 * sin(q.x * 0.45 + q.y * 0.27 + time * 1.1); }
       void main(){
         vec2 p = vW.xz; float e = 0.4;
@@ -336,6 +352,6 @@ export function createWater(look) {
         #include <fog_fragment>
       }`,
   });
-  mat.uniforms.time = film.time;
+  if (film.detail < 2) mat.uniforms.fTex = { value: noise() };
   return mat;
 }

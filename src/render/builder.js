@@ -6,8 +6,17 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { KIND } from "./film.js";
 export { KIND };
 
+/** How smooth round shapes are made: 1 as designed, less for weaker devices (engine.setQuality). */
+let SMOOTH = 1;
+export const setShapes = (k) => { SMOOTH = k; };
+/** Runs fn with another smoothness (the courier and the little pictures in the menus keep theirs). */
+export function withShapes(k, fn) { const was = SMOOTH; SMOOTH = k; try { return fn(); } finally { SMOOTH = was; } }
+const sg = (n, least = 6) => (n <= least ? n : Math.max(least, Math.round(n * SMOOTH)));
+const lod = (d) => (SMOOTH > 0.7 || d < 1 ? d : d > 1 ? d - 1 : 1);
+
 const cache = new Map();
 function cached(key, make) {
+  key = `${SMOOTH}|${key}`;
   let g = cache.get(key);
   if (!g) {
     g = make();
@@ -52,17 +61,17 @@ function softBox(w, h, d, r) {
 /** Shapes, cached by size. */
 export const G = {
   /** A box with rounded edges. r: the rounding, seg: how smooth (1 = cheap). */
-  box: (w, h, d, r = 0.06, seg = 1) => cached(`b${q(w)},${q(h)},${q(d)},${q(r)},${seg}`, () => {
+  box: (w, h, d, r = 0.06, seg = 1) => SMOOTH < 0.7 && Math.max(w, h, d) < 0.3 ? G.hard(w, h, d) : cached(`b${q(w)},${q(h)},${q(d)},${q(r)},${seg}`, () => {
     const rr = Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001);
-    return seg === 1 ? softBox(w, h, d, rr) : new RoundedBoxGeometry(w, h, d, seg, rr);
+    return seg === 1 || SMOOTH < 0.7 ? softBox(w, h, d, rr) : new RoundedBoxGeometry(w, h, d, seg, rr);
   }),
   hard: (w, h, d) => cached(`h${q(w)},${q(h)},${q(d)}`, () => new THREE.BoxGeometry(w, h, d)),
-  cyl: (rt, rb, h, seg = 12, open = false) => cached(`c${q(rt)},${q(rb)},${q(h)},${seg},${open}`, () => new THREE.CylinderGeometry(rt, rb, h, seg, 1, open)),
-  sphere: (r, ws = 12, hs = 8) => cached(`s${q(r)},${ws},${hs}`, () => new THREE.SphereGeometry(r, ws, hs)),
-  dome: (r, ws = 12, hs = 6) => cached(`d${q(r)},${ws},${hs}`, () => new THREE.SphereGeometry(r, ws, hs, 0, Math.PI * 2, 0, Math.PI / 2)),
-  ico: (r, detail = 1) => cached(`i${q(r)},${detail}`, () => new THREE.IcosahedronGeometry(r, detail)),
-  cone: (r, h, seg = 12) => cached(`k${q(r)},${q(h)},${seg}`, () => new THREE.ConeGeometry(r, h, seg)),
-  torus: (r, tube, rs = 8, ts = 18, arc = Math.PI * 2) => cached(`t${q(r)},${q(tube)},${rs},${ts},${q(arc)}`, () => new THREE.TorusGeometry(r, tube, rs, ts, arc)),
+  cyl: (rt, rb, h, seg = 12, open = false) => cached(`c${q(rt)},${q(rb)},${q(h)},${seg},${open}`, () => new THREE.CylinderGeometry(rt, rb, h, sg(seg), 1, open)),
+  sphere: (r, ws = 12, hs = 8) => cached(`s${q(r)},${ws},${hs}`, () => new THREE.SphereGeometry(r, sg(ws), sg(hs, 4))),
+  dome: (r, ws = 12, hs = 6) => cached(`d${q(r)},${ws},${hs}`, () => new THREE.SphereGeometry(r, sg(ws), sg(hs, 3), 0, Math.PI * 2, 0, Math.PI / 2)),
+  ico: (r, detail = 1) => cached(`i${q(r)},${detail}`, () => new THREE.IcosahedronGeometry(r, SMOOTH > 0.7 ? detail : Math.max(0, detail - 1))),
+  cone: (r, h, seg = 12) => cached(`k${q(r)},${q(h)},${seg}`, () => new THREE.ConeGeometry(r, h, sg(seg))),
+  torus: (r, tube, rs = 8, ts = 18, arc = Math.PI * 2) => cached(`t${q(r)},${q(tube)},${rs},${ts},${q(arc)}`, () => new THREE.TorusGeometry(r, tube, sg(rs, 3), sg(ts, 8), arc)),
   /** A gable roof: a triangle w wide and h high, pulled d long (along z). */
   roof: (w, h, d) => cached(`r${q(w)},${q(h)},${q(d)}`, () => {
     const s = new THREE.Shape();
@@ -86,13 +95,13 @@ export const G = {
     s.absarc(0, 0, ro, 0, Math.PI, false);
     s.absarc(0, 0, ri, Math.PI, 0, true);
     s.closePath();
-    const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: seg });
+    const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: sg(seg, 8) });
     g.translate(0, 0, -d / 2);
     return g;
   }),
   /** A round lump with dents, for leaves, stones and heaps. */
   lump: (key, detail = 2, rough = 0.18) => cached(`lump${key},${detail},${rough}`, () => {
-    const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, m = new Map(), v = new THREE.Vector3(), idx = [], pos = [];
+    const g = new THREE.IcosahedronGeometry(1, lod(detail)), p = g.attributes.position, m = new Map(), v = new THREE.Vector3(), idx = [], pos = [];
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i).normalize();
       const k = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;
@@ -135,10 +144,10 @@ export const G = {
     return o;
   }),
   /** A shape turned around the y axis: points [[radius, y], …] from bottom to top. */
-  lathe: (key, pts, seg = 14) => cached(`l${key},${seg}`, () => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg)),
+  lathe: (key, pts, seg = 14) => cached(`l${key},${seg}`, () => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), sg(seg, 8))),
   /** A round bar along a path of points [[x, y, z], …]. */
   tube: (key, pts, r, seg = 12, rs = 6) => cached(`u${key},${q(r)}`, () =>
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, rs, false)),
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), sg(seg), r, sg(rs, 4), false)),
 };
 
 const _m = new THREE.Matrix4(), _n = new THREE.Matrix3(), _v = new THREE.Vector3(), _c = new THREE.Color(), _c2 = new THREE.Color();
@@ -149,10 +158,14 @@ const _e = new THREE.Euler(), _qt = new THREE.Quaternion(), _sc = new THREE.Vect
 const MEANS = new Map();
 export const means = (kind, ...colours) => { for (const c of colours) MEANS.set(c, kind); };
 
+/** Parts smaller than this (metres, about half their width) belong to the next tier: big, medium, small, tiny. */
+const TIERS = [0.6, 0.28, 0.12];
 const _l = new THREE.Matrix4(), _ln = new THREE.Vector3(), _lp = new THREE.Vector3(), _wi = new THREE.Matrix4();
 export class Builder {
   constructor() {
-    this.pos = []; this.nor = []; this.col = []; this.idx = []; this.uv = []; this.k = [];
+    this.pos = []; this.nor = []; this.col = []; this.uv = []; this.k = [];
+    /** The triangles, by the size of the part they belong to (TIERS): from afar only the big ones are drawn. */
+    this.tiers = [[], [], [], []]; this.idx = this.tiers[0];
     this.count = 0;
     this.stack = [new THREE.Matrix4()];
     /** What the next parts are made of, unless they say otherwise (t.k), and a number that varies the pattern. */
@@ -182,7 +195,13 @@ export class Builder {
     if (hasTop) _c2.setHex(t.top);
     const base = this.count;
     const { pos, nor, col, uv, k: ks } = this;
-    const le = _l.elements;
+    const le = _l.elements, me = _m.elements;
+    { // how large it looks: a long thin bar counts for little
+      const sx = (bb.max.x - bb.min.x) * Math.hypot(me[0], me[1], me[2]), sy = (bb.max.y - bb.min.y) * Math.hypot(me[4], me[5], me[6]), sz = (bb.max.z - bb.min.z) * Math.hypot(me[8], me[9], me[10]);
+      const size = Math.sqrt(Math.max(sx * sy, sy * sz, sz * sx)) / 2;
+      let tier = 0; while (tier < 3 && size < TIERS[tier]) tier++;
+      this.idx = this.tiers[tier];
+    }
     const put = (i) => {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = nrm.getX(i), ny = nrm.getY(i), nz = nrm.getZ(i);
       _v.set(x, y, z).applyMatrix4(_m);
@@ -211,6 +230,7 @@ export class Builder {
           this.idx.push(this.count++);
         }
       }
+      this.idx = this.tiers[0];
       return this;
     }
     for (let i = 0; i < p.count; i++) {
@@ -224,6 +244,7 @@ export class Builder {
     if (ix) for (let i = 0; i < ix.count; i++) this.idx.push(base + ix.getX(i));
     else for (let i = 0; i < p.count; i++) this.idx.push(base + i);
     this.count += p.count;
+    this.idx = this.tiers[0];
     return this;
   }
   /**
@@ -283,7 +304,12 @@ export class Builder {
     g.setAttribute("color", new THREE.BufferAttribute(col, 3, true));
     g.setAttribute("aUv", new THREE.BufferAttribute(new Float32Array(this.uv), 2));
     g.setAttribute("aK", new THREE.BufferAttribute(new Uint8Array(this.k), 4));
-    g.setIndex(this.count > 65535 ? new THREE.BufferAttribute(new Uint32Array(this.idx), 1) : new THREE.BufferAttribute(new Uint16Array(this.idx), 1));
+    const ends = []; let total = 0; for (const t of this.tiers) ends.push(total += t.length);
+    const index = n > 65535 ? new Uint32Array(total) : new Uint16Array(total);
+    this.tiers.forEach((t, i) => index.set(t, i ? ends[i - 1] : 0));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    /** How many corners to draw for the big parts only, with the medium ones, the small ones, and everything (setDrawRange). */
+    g.userData.ends = ends;
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

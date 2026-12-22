@@ -4,6 +4,8 @@ import * as THREE from "three";
 import { BIKES, PAINTS, JERSEYS, cleanLook } from "../data/bikes.js";
 import { BASE_Y, DUCK_PITCH, DUCK_DROP } from "../sim/stack.js";
 import { clamp } from "../util.js";
+import { withShapes } from "./builder.js";
+import { film } from "./film.js";
 import { buildBike } from "./riderBikes.js";
 import { bodyParts, headGeometry, propellerGeometry, boneRest, FACE, BODY, B, BONES, DOG } from "./riderBody.js";
 import { aimBone, bend, ease } from "./riderKit.js";
@@ -21,7 +23,8 @@ const _kn = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector
 const toeAt = (phase) => 0.16 - 0.17 * Math.cos(phase - 1.3);
 
 /** Builds a courier. look: { bike, paint, jersey, hat, bell, skin, eyes, face, hair, hairCol, wear } (see data/bikes.js). */
-export function createRider(look, mats, { shadows = true, parts: fitted } = {}) {
+export const createRider = (look, mats, o = {}) => withShapes(film.detail > 0 ? 1 : 0.75, () => makeRider(look, mats, o));
+function makeRider(look, mats, { shadows = true, parts: fitted } = {}) {
   look = cleanLook(look);
   const stats = BIKES[look.bike];
   const paint = PAINTS[look.paint].hex, jersey = JERSEYS[look.jersey].hex;
