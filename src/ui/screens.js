@@ -50,8 +50,10 @@ export function createScreens(app) {
           el("span.drop", { style: "--i:2" }, round("gear", t("menu.settings"), go(() => app.nav("settings")))))),
       el(".shelf", null, things.map(([label, to, key], i) => el("button.thing.drop", { style: `--i:${i + 3}`, on: { click: go(() => app.nav(to)) } }, el(".disc", null, pic(key)), el("b", null, t(label))))),
       el(".foot", null,
-        el("button.postcard.big.pop", { style: tilt(0), "aria-label": `${t("route.go")} ${routeName(next)}`, on: { click: go(() => app.quick()) } }, photo(`r-${next}`), d.first ? postage(idx, m) : null, d.first && m ? postmark() : null,
-          el(".cap", null, el("div.grow", null, el("b", null, routeName(next)), el("small", null, d.first ? t(`route.${next}.sub`) : t("menu.first"))), el("span.btn.big.red.pulse", null, icon("play"), el("span", null, t("route.go"))))),
+        el("button.postcard.big.pop", { style: tilt(0), "aria-label": `${t("route.go")} ${routeName(next)}`, on: { click: go(() => app.quick()) } }, 
+          // the button sits on the picture, so the name and the line under it stay free whatever their length
+          el(".view", null, photo(`r-${next}`), el("span.btn.big.red.pulse", null, icon("play"), el("span", null, t("route.go")))), d.first ? postage(idx, m) : null, d.first && m ? postmark() : null,
+          el(".cap", null, el("div.grow", null, el("b", null, routeName(next)), el("small", null, d.first ? t(`route.${next}.sub`) : t("menu.first"))))),
         el(".trio", null,
           tile(0, `r-${plan.route}`, t("menu.daily"), t(`twist.${plan.twist}`), "daily"),
           tile(1, "m-endless", t("menu.endless"), t("menu.endless.sub"), "endless"),
