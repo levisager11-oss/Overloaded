@@ -4,8 +4,10 @@ import * as THREE from "three";
 import { BIKES, PAINTS, JERSEYS, cleanLook } from "../data/bikes.js";
 import { BASE_Y, DUCK_PITCH, DUCK_DROP } from "../sim/stack.js";
 import { clamp } from "../util.js";
+import { withShapes } from "./builder.js";
+import { film } from "./film.js";
 import { buildBike } from "./riderBikes.js";
-import { bodyParts, headGeometry, propellerGeometry, BODY, B, BONES, DOG } from "./riderBody.js";
+import { bodyParts, headGeometry, propellerGeometry, boneRest, FACE, BODY, B, BONES, DOG } from "./riderBody.js";
 import { aimBone, bend, ease } from "./riderKit.js";
 
 const PI = Math.PI;
@@ -20,8 +22,9 @@ const _kn = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector
 /** How far the toes point down at a crank angle (0 = pedal at the top, pi/2 = in front). */
 const toeAt = (phase) => 0.16 - 0.17 * Math.cos(phase - 1.3);
 
-/** Builds a courier. look: { bike, paint, jersey, hat, bell }. */
-export function createRider(look, mats, { shadows = true, parts: fitted } = {}) {
+/** Builds a courier. look: { bike, paint, jersey, hat, bell, skin, eyes, face, hair, hairCol, wear } (see data/bikes.js). */
+export const createRider = (look, mats, o = {}) => withShapes(film.detail > 0 ? 1 : 0.75, () => makeRider(look, mats, o));
+function makeRider(look, mats, { shadows = true, parts: fitted } = {}) {
   look = cleanLook(look);
   const stats = BIKES[look.bike];
   const paint = PAINTS[look.paint].hex, jersey = JERSEYS[look.jersey].hex;
@@ -88,9 +91,9 @@ export function createRider(look, mats, { shadows = true, parts: fitted } = {}) 
   dogB.add(dogHead, tail); dogHead.add(earL, earR, tongue);
   dogHead.position.set(...DOG.head); earL.position.set(...DOG.earL); earR.position.set(...DOG.earR); tail.position.set(...DOG.tail); tongue.position.set(...DOG.tongue);
   if (bk.dog) dogB.position.copy(bk.dog);
-  const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+  const skeleton = new THREE.Skeleton(bones, boneRest(legK));
   const number = (Object.keys(JERSEYS).indexOf(look.jersey) * 3 + Object.keys(PAINTS).indexOf(look.paint)) % 9 + 1;
-  const parts = bodyParts({ jersey, paint, shelfY, shelfZ, legK, number, dog: !!bk.dog, spare: !!bk.spare });
+  const parts = bodyParts({ jersey, paint, look, shelfY, shelfZ, legK, number, dog: !!bk.dog, spare: !!bk.spare });
   const skin = new THREE.SkinnedMesh(parts.buildSkinned(), mats.matte);
   skin.bind(skeleton, new THREE.Matrix4());
   skin.castShadow = shadows;
@@ -100,7 +103,7 @@ export function createRider(look, mats, { shadows = true, parts: fitted } = {}) 
   const headG = new THREE.Group();
   headG.position.set(...BODY.neck);
   torso.add(headG);
-  const head = mk(headGeometry(look.hat, paint, jersey), mats.matte);
+  const head = mk(headGeometry(look, paint, jersey), mats.matte);
   headG.add(head);
   let prop = null;
   if (look.hat === "propeller") {
@@ -112,14 +115,15 @@ export function createRider(look, mats, { shadows = true, parts: fitted } = {}) 
     pg.add(prop); headG.add(pg);
   }
 
-  const st = { t: Math.random() * 10, fall: 0, brake: 0, roll: 0, pitch: 0, danger: 0, air: 0, idle: 1, look: 0, ex: [0, 0, 0], blinkT: 1.5, blink: 0, wag: 0 };
+  const st = { t: Math.random() * 10, fall: 0, brake: 0, roll: 0, pitch: 0, danger: 0, air: 0, idle: 1, look: 0, ex: [0, 0, 0, 0], gaze: 0, joy: 0, blinkT: 1.5, blink: 0, wag: 0, cheer: 0, sad: 0 };
   const limb = (side, l, r) => bones[side > 0 ? B[l] : B[r]];
 
   const rider = {
     root, tilt, stackRoot, carrier, look, stats, seatY,
     /**
      * Puts the figure into the pose of the simulation.
-     * s: { x, y, z, h, lean, steer, pedal, wheel, duck, v, down, fallSide, brake, roll, pitch, danger, air }
+     * s: { x, y, z, h, lean, steer, pedal, wheel, duck, v, down, fallSide, brake, roll, pitch, danger, air,
+     *      joy (a big grin), cheer (a fist in the air), sad (head down), hit (a knock from below, in metres), gaze }
      */
     pose(s, dt = 0.016) {
       dt = clamp(dt, 0, 0.1);
@@ -139,6 +143,8 @@ export function createRider(look, mats, { shadows = true, parts: fitted } = {}) 
       st.danger = ease(st.danger, s.danger || 0, 7, dt);
       st.air = ease(st.air, s.air || 0, 10, dt);
       st.idle = ease(st.idle, v < 0.4 ? 1 : 0, 2.5, dt);
+      st.cheer = ease(st.cheer, (s.cheer || 0) * (1 - fall), 9, dt); st.sad = ease(st.sad, s.sad || 0, 3, dt);
+      const hit = clamp(s.hit || 0, -0.09, 0.05);
       const idle = st.idle, go = clamp(v / 3, 0, 1) * (1 - fall), spd = clamp(v / 9, 0, 1);
 
       // ---- bike: steering, wheels (rolled distance), cranks (pedalling)
@@ -154,27 +160,32 @@ export function createRider(look, mats, { shadows = true, parts: fitted } = {}) 
 
       // ---- torso: leans in to turns, bobs with the pedals, braces against the tower
       const breath = Math.sin(t * 2.1);
-      const pT = basePitch + duck * duckAdd - st.brake * 0.14 * (1 - duck) - st.pitch * 0.35 + st.danger * 0.05 + breath * 0.014 * idle - fall * 0.25 - smooth(st.air / 0.5) * 0.08;
+      const pT = basePitch + duck * duckAdd - st.brake * 0.14 * (1 - duck) - st.pitch * 0.35 + st.danger * 0.05 + breath * 0.014 * idle - fall * 0.25 - smooth(st.air / 0.5) * 0.08 - hit * 1.6 - st.cheer * 0.1 + st.sad * 0.12;
       const rT = lean * (trike ? 0.8 : 0.32) - st.roll * 0.5 + Math.sin(ang) * 0.035 * go;
       torso.rotation.set(pT, -steer * 0.07 + Math.sin(ang) * 0.03 * go, rT);
-      torso.position.set(0, -duck * 0.08 - (1 - Math.cos(2 * ang)) * 0.005 * go + breath * 0.004 * idle, -st.brake * 0.04);
+      torso.position.set(0, hit - duck * 0.08 - (1 - Math.cos(2 * ang)) * 0.005 * go + breath * 0.004 * idle, -st.brake * 0.04);
       pelvis.rotation.z = Math.sin(ang) * 0.025 * go;
       // ---- head: stays level, looks where the bars point, glances at a leaning tower
       const worry = smooth((st.danger - 0.3) / 0.5);
       const lookT = -steer * 0.45 - Math.sign(st.roll) * 0.45 * worry + idle * (Math.sin(t * 0.53) * 0.35 + Math.sin(t * 1.31) * 0.1);
       st.look = ease(st.look, lookT, 5, dt);
-      headG.rotation.set(-pT * 0.85 + 0.12 - duck * 0.1 + idle * Math.sin(t * 0.71) * 0.05 + fall * 0.25, st.look, -(bikeLean + rT) * 0.7 + idle * Math.sin(t * 0.4) * 0.05);
+      headG.rotation.set(-pT * 0.85 + 0.12 - duck * 0.1 + idle * Math.sin(t * 0.71) * 0.05 + fall * 0.25 - hit * 2.2 - st.cheer * 0.16 + st.sad * 0.5, st.look, -(bikeLean + rT) * 0.7 + idle * Math.sin(t * 0.4) * 0.05);
       // ---- face: smile, grit (danger), squint (ducking), gasp (falling or flying)
       const grit = worry * (1 - fall), squint = duck * (1 - fall) * (1 - worry * 0.5), gasp = Math.max(fall, smooth(st.air / 0.6) * 0.85);
-      const sum = Math.max(1, grit + squint + gasp);
+      const joy = clamp(s.joy || 0, 0, 1) * (1 - gasp);
+      const sum = Math.max(1, grit + squint + gasp + joy);
       const ex = st.ex;
-      ex[0] = ease(ex[0], grit / sum, 10, dt); ex[1] = ease(ex[1], squint / sum, 10, dt); ex[2] = ease(ex[2], gasp / sum, 14, dt);
+      ex[0] = ease(ex[0], grit / sum, 10, dt); ex[1] = ease(ex[1], squint / sum, 10, dt); ex[2] = ease(ex[2], gasp / sum, 14, dt); ex[3] = ease(ex[3], joy / sum, 8, dt);
       st.blinkT -= dt;
       if (st.blinkT <= 0) { st.blink = 0.16; st.blinkT = 2 + Math.random() * 3.5; }
       st.blink = Math.max(0, st.blink - dt);
       const mi = head.morphTargetInfluences;
-      mi[0] = ex[0]; mi[1] = ex[1]; mi[2] = ex[2];
-      mi[3] = (st.blink > 0 ? Math.sin((1 - st.blink / 0.16) * PI) : 0) * (1 - ex[1]) * (1 - ex[2]);
+      mi[FACE.grit] = ex[0]; mi[FACE.squint] = ex[1]; mi[FACE.surprise] = ex[2]; mi[FACE.joy] = ex[3];
+      // the eyes move first, then the head follows
+      const gazeT = clamp((lookT - st.look) * 2.2 - steer * 0.5 + (s.gaze || 0) + idle * 0.25 * Math.sign(Math.sin(t * 0.37)) * smooth((Math.sin(t * 0.9) - 0.2) * 4), -1, 1);
+      st.gaze = ease(st.gaze, gazeT, 16, dt);
+      mi[FACE.left] = Math.max(0, st.gaze) * (1 - ex[1]); mi[FACE.right] = Math.max(0, -st.gaze) * (1 - ex[1]);
+      mi[FACE.blink] = (st.blink > 0 ? Math.sin((1 - st.blink / 0.16) * PI) : 0) * (1 - ex[1]) * (1 - ex[2]);
       if (prop) prop.rotation.y += dt * (5 + v * 2.5);
 
       // ---- matrices of the moving parts, in bike space
@@ -200,17 +211,21 @@ export function createRider(look, mats, { shadows = true, parts: fitted } = {}) 
         _qh.setFromRotationMatrix(_m.makeBasis(_hx, _hy, _hz));
         _w.copy(WRIST).applyQuaternion(_qh).add(_hp);
         _sh.set(side * BODY.shoulder[0], BODY.shoulder[1] + st.danger * 0.03 + breath * 0.006 * idle, BODY.shoulder[2]).applyMatrix4(_mT);
-        if (fall > 0) {
-          _fl.set(side * 0.32, 0.2 + 0.09 * Math.sin(t * 13 + side), 0.08 + 0.14 * Math.cos(t * 9.5 + side * 1.7)).applyQuaternion(torso.quaternion).add(_sh);
-          _w.lerp(_fl, fall);
+        // off the bars: flailing in a fall, or a fist in the air (both arms once the bike stands)
+        const up1 = st.cheer * (side < 0 ? 1 : smooth(idle * 1.5 - 0.25)), off = Math.max(fall, smooth(up1));
+        if (off > 0) {
+          _fl.set(side * 0.32, 0.2 + 0.09 * Math.sin(t * 13 + side), 0.08 + 0.14 * Math.cos(t * 9.5 + side * 1.7));
+          if (up1 > fall) _fl.set(side * 0.17, 0.4 + 0.05 * Math.sin(t * 15), 0.12 + 0.03 * Math.sin(t * 15 + 1));
+          _fl.applyQuaternion(torso.quaternion).add(_sh);
+          _w.lerp(_fl, off); if (up1 > fall) _w.addScaledVector(_fl.sub(_sh).normalize(), -Math.sin(Math.PI * off) * 0.12);
         }
-        _pole.set(side * (0.55 + 0.6 * duck + 0.5 * st.brake + 0.6 * st.danger + fall), -0.45, -0.6).applyQuaternion(torso.quaternion);
+        _pole.set(side * (0.55 + 0.6 * duck + 0.5 * st.brake + 0.6 * st.danger + off), -0.45, -0.6).applyQuaternion(torso.quaternion);
         bend(_sh, _w, U, F, _pole, _el);
         const up = limb(side, "upperL", "upperR"), fo = limb(side, "foreL", "foreR"), hd = limb(side, "handL", "handR");
         aimBone(up, _sh, _el, _pole, U, false);
         aimBone(fo, _el, _w, _pole, F, true);
-        if (fall > 0) {
-          _qh.slerp(fo.quaternion, fall);
+        if (off > 0) {
+          _qh.slerp(fo.quaternion, off);
           _hp.copy(WRIST).applyQuaternion(_qh).negate().add(_w);
         }
         hd.position.copy(_hp); hd.quaternion.copy(_qh);

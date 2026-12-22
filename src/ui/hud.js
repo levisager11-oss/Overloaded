@@ -5,7 +5,6 @@ import { t } from "../game/i18n.js";
 import { formatClock, formatHeight, clamp } from "../util.js";
 import { input } from "../game/input.js";
 import { save } from "../game/save.js";
-import { VMAX } from "../sim/bike.js";
 
 export function createHud(app) {
   const root = document.getElementById("hud"), touchRoot = document.getElementById("touch");
@@ -14,7 +13,6 @@ export function createHud(app) {
   function build({ medals, kind }) {
     root.textContent = ""; touchRoot.textContent = "";
     const n = {};
-    n.speed = el(".speed");
     n.progressBar = el("i");
     n.count = el("span.n", null, "0"); n.cm = el("span.cm", null, "0.00 m");
     n.strap = el("i"); n.strapBar = el(".strapbar.hide", null, n.strap);
@@ -31,7 +29,7 @@ export function createHud(app) {
     n.racers = el(".racers");
     n.hint = el(".hint.hide");
     n.coach = el(".coach.hide");
-    root.append(n.coach, n.speed, el(".progress", null, n.progressBar), el(".hud-top", null, n.plate, el(".mid", null, n.clock), n.pause), n.wind, n.racers, n.sign, n.toasts, n.level, n.hint, n.countdown);
+    root.append(n.coach, el(".progress", null, n.progressBar), el(".hud-top", null, n.plate, el(".mid", null, n.clock), n.pause), n.wind, n.racers, n.sign, n.toasts, n.level, n.hint, n.countdown);
     // touch controls (only shown once a finger touches the screen, or on phones)
     const lefty = save.data.settings.lefty;
     touchRoot.className = lefty ? "lefty" : "";
@@ -82,8 +80,6 @@ export function createHud(app) {
       if (strap) { const sw = `${((v.strap / 9) * 100).toFixed(1)}%`; if (sw !== last.sw) { n.strap.style.width = sw; last.sw = sw; } }
       const w = Math.abs(v.wind) > 0.6 ? Math.sign(v.wind) : 0;
       if (w !== last.w) { n.wind.classList.toggle("hide", !w); n.wind.classList.toggle("l", w < 0); last.w = w; }
-      const op = clamp((v.speed / VMAX - 0.82) * 2.2, 0, 0.5).toFixed(2);
-      if (op !== last.op) { n.speed.style.opacity = op; last.op = op; }
     },
     toast(text, cls = "") {
       const n = nodes; if (!n) return;

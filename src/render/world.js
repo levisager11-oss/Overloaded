@@ -1,31 +1,64 @@
 // The city around a route: the road, pavements, the ground, and everything standing on it.
 // It is built in pieces of 40 m, each a handful of meshes.
 import * as THREE from "three";
-import { Builder, Kit, G, tint } from "./builder.js";
-import { roadMaterials } from "./textures.js";
-import { createWater, toyPatch } from "./engine.js";
+import { Builder, Kit, G, KIND, tint } from "./builder.js";
+import { createWater, LOOKS } from "./engine.js";
+import { filmPatch } from "./film.js";
 import { house } from "./houses.js";
 import * as P from "./props.js";
+import { createLife } from "./life.js";
 import { THEMES, SEA_THEMES } from "../data/routes.js";
 import { SURF } from "../sim/track.js";
-import { rng, clamp } from "../util.js";
+import { rng, clamp, lerp } from "../util.js";
 
 export const CHUNK = 40;
 const CURB = 0.14, FLAT = 21, VERGE = 5.5, TC = 4, LAND_R = 100, NEAR_R = 28;
 const smooth01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-const WALK_COL = [0xe6d9c3, 0xf0d9b8, 0x7cc85a, 0xc9ced8, 0xd8d2c4, 0x3a3f6a, 0xa9b0bb, 0xd9cfb8, 0xf6ead0];
-const GROUND_COL = [0xd9ccb4, 0xe8cfa6, 0x66bb4e, 0xbfc5d0, 0x7fbf52, 0x2c3458, 0x8f99a5, 0xc9b48a, 0xf0dca4];
-const FAR_COL = [0x7cc85a, 0x86cc5e, 0x66bb4e, 0x8fd0a0, 0x7fbf52, 0x2a4450, 0x7d9a8e, 0xa6b26a, 0x9fcf7c];
+const WALK_COL = [0xe0d2ba, 0xd98f66, 0x8db552, 0xcdc9c2, 0xd2c8b4, 0x5a5f86, 0xa9adb2, 0xd9c49c, 0xd9b080];
+const GROUND_COL = [0xd6c7aa, 0xe0c69c, 0x7fae48, 0xc4c2ba, 0x8cae4a, 0x3a4064, 0x9a9c9c, 0xc9ad7c, 0xf0dca4];
+const FAR_COL = [0x8db454, 0x92b856, 0x7fae48, 0x8cb878, 0x8cae4a, 0x34505a, 0x82967a, 0xa8ac62, 0xa4c070];
 const LAMP_STYLE = ["classic", "classic", "classic", "modern", "classic", "modern", "modern", "modern", "classic"];
+/** What the pavement is laid with, per district. */
+const PAVE = [KIND.paving, KIND.brick, KIND.land, KIND.paving, KIND.stone, KIND.paving, KIND.paving, KIND.land, KIND.boards];
 const BEACH = 8, SAND = 0xf0dca4;
-let roadMats = null;
+
+/** The range round the edge of the world: folded hills with woods and meadows (snowy peaks above the mountain
+ *  road, islands by the sea), hazier the further off. One mesh, its middle at the middle of the route. */
+function mountains(seed, theme, rad) {
+  const L = LOOKS[THEMES[theme]], alps = theme === 4, night = theme === 5, sea = theme === 3 || theme === 6 || theme === 8, NA = 176, NR = 13;
+  const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7 + seed * 13.7) * 43758.5453; return v - Math.floor(v); };
+  const noise = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy); return lerp(lerp(hash(ix, iy), hash(ix + 1, iy), u), lerp(hash(ix, iy + 1), hash(ix + 1, iy + 1), u), v); };
+  const pos = [], col = [], idx = [];
+  const haze = new THREE.Color(L.fog), sun = new THREE.Color(L.glow), meadow = new THREE.Color(night ? 0x2a2f78 : alps ? 0x8f9a58 : sea ? 0x6fae78 : theme === 7 ? 0xc2ad78 : 0x82ae60), wood = new THREE.Color(night ? 0x1d2160 : alps ? 0x5a6f52 : 0x4a8060), rock = new THREE.Color(night ? 0x30357c : alps ? 0x9a86a0 : 0x98a290), snow = new THREE.Color(0xfff4ec), c = new THREE.Color();
+  const r0 = rad + 165, r1 = rad + 390, H = alps ? 190 : night ? 60 : sea ? 88 : 104;
+  for (let i = 0; i <= NA; i++) for (let j = 0; j <= NR; j++) {
+    const a = ((i % NA) / NA) * Math.PI * 2, u = j / NR, d = lerp(r0, r1, u), x = Math.cos(a) * d, z = Math.sin(a) * d, q = alps ? 0.0105 : 0.0085;
+    let f = 0, amp = 0.55, k = q;
+    for (let o = 0; o < 4; o++) { const n = noise(x * k + 9, z * k + 4); f += amp * (alps ? Math.pow(1 - Math.abs(2 * n - 1), 1.35) : o ? n : n * n * (3 - 2 * n)); amp *= 0.47; k *= 2.13; }
+    const open = sea ? clamp((noise(Math.cos(a) * 1.7 + 3, Math.sin(a) * 1.7 + 8) - 0.42) * 5, 0, 1) : 0.45 + 0.55 * clamp((noise(Math.cos(a) * 2.2 + 3, Math.sin(a) * 2.2 + 8) - 0.3) * 3, 0, 1);
+    const h = Math.pow(Math.sin(Math.PI * Math.min(0.94, 0.04 + u * 0.86)), 0.75) * f * H * open * (0.55 + u * 0.75) - (j === 0 || j === NR ? 4 : 0);
+    pos.push(x, h, z);
+    const w = clamp((noise(x * 0.045, z * 0.045) - 0.42) * 6, 0, 1), up = h / H;
+    c.copy(meadow).lerp(wood, w * (alps ? clamp(1.25 - up * 1.9, 0, 1) : 1)).lerp(rock, clamp((up - (alps ? 0.42 : 0.72)) * 4, 0, 1));
+    if (alps) c.lerp(snow, clamp((up - 0.55 - (hash(i, j) - 0.5) * 0.12) * 6, 0, 1));
+    c.lerp(haze, clamp((night ? 0.3 : 0.34) + u * 0.2 - up * 0.16 + (h < 6 ? 0.16 : 0), 0, 0.85));
+    if (!night) c.lerp(sun, 0.06);
+    col.push(c.r, c.g, c.b);
+    if (i < NA && j < NR) { const o = i * (NR + 1) + j, n = o + NR + 1; idx.push(o, n, o + 1, n, n + 1, o + 1); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+  g.computeVertexNormals();
+  // the seam where the ring closes: both edges get the same normal
+  const nn = g.attributes.normal; for (let j = 0; j <= NR; j++) { const e = NA * (NR + 1) + j, m = new THREE.Vector3().fromBufferAttribute(nn, j).add(new THREE.Vector3().fromBufferAttribute(nn, e)).normalize(); nn.setXYZ(j, m.x, m.y, m.z); nn.setXYZ(e, m.x, m.y, m.z); }
+  return g;
+}
 
 /**
  * opts: { eng, mats, track, seed, lazy (build pieces as the rider gets near: the endless shift) }
  */
 export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
   const Q = eng.quality;
-  roadMats ??= roadMaterials(Q.aniso);
   const group = new THREE.Group();
   const nChunks = Math.ceil(track.len / CHUNK);
   const chunks = new Array(nChunks).fill(null);
@@ -74,8 +107,8 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
 
   // the base everything stands on: grass, or the sea
   const baseMat = hasSea
-    ? createWater(eng.look)
-    : toyPatch(new THREE.MeshStandardMaterial({ color: FAR_COL[track.theme[0]], roughness: 0.95 }));
+    ? createWater()
+    : filmPatch(new THREE.MeshStandardMaterial({ color: FAR_COL[track.theme[0]], roughness: 0.95 }));
   const base = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), baseMat);
   base.rotation.x = -Math.PI / 2;
   base.position.y = hasSea ? -1.0 : baseY - 0.05;
@@ -89,16 +122,9 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     const m = Math.ceil(track.n / 20); cx /= m; cz /= m;
     let rad = 0;
     for (let i = 0; i < track.n; i += 20) rad = Math.max(rad, Math.hypot(track.x[i] - cx, track.z[i] - cz));
-    const r = rng(seed + 5), b = new Builder();
-    const L = eng.look;
-    const far = track.theme[0] === 5 ? 0x232a66 : tint(blend(FAR_COL[track.theme[0]], L.fog, 0.62), 0);
-    const n = lazy ? 0 : 22;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + r() * 0.2, d = rad + 190 + r() * 120, h = 40 + r() * 70;
-      b.add(G.cone(1, 1, 7), far, { x: cx + Math.cos(a) * d, y: baseY + h / 2 - 2, z: cz + Math.sin(a) * d, sx: h * r.range(1.3, 2.2), sz: h * r.range(1.3, 2.2), sy: h, ry: r() * 3, ao: 0.25, top: blend(far, track.theme[0] === 4 ? 0xffffff : L.fog, track.theme[0] === 4 ? 0.7 : 0.3) });
-    }
-    if (!b.empty) {
-      const mesh = new THREE.Mesh(b.build(), new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }));
+    if (!lazy) {
+      const mesh = new THREE.Mesh(mountains(seed + 5, track.theme[0], rad), new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }));
+      mesh.position.set(cx, baseY - 3, cz);
       mesh.frustumCulled = false;
       group.add(mesh);
     }
@@ -239,6 +265,10 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
     geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+    const nv = pos.length / 3, ak = new Uint8Array(nv * 4), uv = new Float32Array(nv * 2);
+    for (let i = 0; i < nv; i++) { ak[i * 4] = KIND.land; uv[i * 2] = pos[i * 3]; uv[i * 2 + 1] = pos[i * 3 + 2]; }
+    geo.setAttribute("aK", new THREE.BufferAttribute(ak, 4));
+    geo.setAttribute("aUv", new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
     const mesh = new THREE.Mesh(geo, mats.matte);
     mesh.receiveShadow = true;
@@ -260,27 +290,21 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     const B = new Kit({ night: isNight, light: isNight });
     const g = new THREE.Group();
     const r = rng(seed * 977 + ci * 131 + 7);
+    // for the life of the city (life.js): where people stand, chimneys smoke, and what is in the way on the pavement
+    B.folk = g.userData.folk = []; B.smoke = g.userData.smoke = []; const block = g.userData.block = [];
 
-    // ---- the road, one mesh per surface
-    const roads = new Map();
-    for (let i = i0; i < i1; i++) {
-      const a = at(i), b = at(i + 1);
-      let R = roads.get(a.surf);
-      if (!R) roads.set(a.surf, (R = { pos: [], uv: [], nor: [], idx: [] }));
-      const n = R.pos.length / 3;
-      const va = (i * track.ds) / 4, vb = ((i + 1) * track.ds) / 4;
-      R.pos.push(a.x - a.rx * a.hw, a.y, a.z - a.rz * a.hw, a.x + a.rx * a.hw, a.y, a.z + a.rz * a.hw, b.x - b.rx * b.hw, b.y, b.z - b.rz * b.hw, b.x + b.rx * b.hw, b.y, b.z + b.rz * b.hw);
-      R.uv.push(-a.hw / 4, va, a.hw / 4, va, -b.hw / 4, vb, b.hw / 4, vb);
-      R.nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      R.idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
-    }
-    for (const [surf, R] of roads) {
+    // ---- the road (what it is made of is painted by the shader, see film.js)
+    {
+      const n = i1 - i0, pos = [], nor = [], uv = [], k = [], idx = [];
+      for (let i = i0; i < i1; i++) {
+        const a = at(i), b = at(i + 1), v = pos.length / 3, sa = i * track.ds, sb = (i + 1) * track.ds, w = Math.round(a.hw * 20);
+        for (const [p, sm] of [[a, sa], [b, sb]]) for (const d of [-1, 1]) { pos.push(p.x + p.rx * p.hw * d, p.y, p.z + p.rz * p.hw * d); nor.push(0, 1, 0); uv.push(p.hw * d, sm); k.push(a.surf, w, 0, 0); }
+        idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      }
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.Float32BufferAttribute(R.pos, 3));
-      geo.setAttribute("normal", new THREE.Float32BufferAttribute(R.nor, 3));
-      geo.setAttribute("uv", new THREE.Float32BufferAttribute(R.uv, 2));
-      geo.setIndex(R.idx);
-      const mesh = new THREE.Mesh(geo, roadMats[surf]);
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute("aUv", new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute("aK", new THREE.BufferAttribute(new Uint8Array(k), 4));
+      geo.setIndex(idx);
+      const mesh = new THREE.Mesh(geo, mats.road);
       mesh.receiveShadow = true;
       g.add(mesh);
     }
@@ -295,29 +319,26 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     const walkC = WALK_COL[theme], groundC = GROUND_COL[theme], farC = FAR_COL[theme];
     for (let i = i0; i < i1; i += 2) {
       const a = at(i), b = at(Math.min(i + 2, i1));
-      const slab = Math.floor(i / 2) % 2 ? 0.94 : 1;
+      const sa = i * track.ds, sb = Math.min(i + 2, i1) * track.ds;
       for (const side of [-1, 1]) {
         const sea = SEA_THEMES.has(theme) && side === 1;
         const pt = (p, d, y) => [p.x + p.rx * d * side, p.y + y, p.z + p.rz * d * side];
         // a strip from o0 to o1 metres past the kerb (w0/w1: plus the pavement), each end at its own road width
-        const q = (o0, y0, o1, y1, col, sh = 1, w0 = 0, w1 = 0) => {
+        const q = (o0, y0, o1, y1, col, k, w0 = 0, w1 = 0) => {
           const ea = (o, w) => a.hw + o + w * a.walk, eb = (o, w) => b.hw + o + w * b.walk;
           const A = pt(a, ea(o0, w0), y0), Bp = pt(b, eb(o0, w0), y0), C = pt(b, eb(o1, w1), y1), D = pt(a, ea(o1, w1), y1);
-          if (side > 0) m.quad(A, D, C, Bp, col, sh); else m.quad(A, Bp, C, D, col, sh);
+          // the pattern's place: along the road, and across it (up the kerb's face)
+          const v0 = o0 + w0 * a.walk + y0, v1 = o1 + w1 * a.walk + y1 + (o0 === o1 && w0 === w1 ? 0.4 : 0);
+          if (side > 0) m.quad(A, D, C, Bp, col, 1, { k, uv: [[sa, v0], [sa, v1], [sb, v1], [sb, v0]], id: 3 }); else m.quad(A, Bp, C, D, col, 1, { k, uv: [[sa, v0], [sb, v0], [sb, v1], [sa, v1]], id: 3 });
         };
-        q(0, 0, 0, CURB, tint(walkC, -0.25));
-        q(0, CURB, 0.3, CURB, tint(walkC, -0.12), 1);
-        q(0.3, CURB, 0, CURB, walkC, slab, 0, 1);
-        if (sea && theme === BEACH) { q(0, CURB, 0.6, CURB - 0.25, tint(SAND, 0.05), 1, 1, 1); q(0.6, CURB - 0.25, 13, -1.6, SAND, 1, 1, 1); continue; }
-        if (sea) { q(0, CURB, 2.2, CURB, 0xb9bfc9, slab, 1, 1); q(2.2, CURB, 2.2, -2.5, 0x8f96a3, 1, 1, 1); continue; }
+        const pave = PAVE[theme], kerbC = tint(walkC, isNight ? -0.1 : -0.16);
+        q(0, 0, 0.03, CURB, tint(kerbC, -0.22), KIND.stone);
+        q(0.03, CURB, 0.3, CURB, kerbC, KIND.stone);
+        q(0.3, CURB, 0, CURB, walkC, pave, 0, 1);
+        if (sea && theme === BEACH) { q(0, CURB, 0.6, CURB - 0.25, tint(SAND, 0.05), KIND.land, 1, 1); q(0.6, CURB - 0.25, 13, -1.6, SAND, KIND.land, 1, 1); continue; }
+        if (sea) { q(0, CURB, 2.0, CURB, 0xb9b6b0, KIND.paving, 1, 1); q(2.0, CURB, 2.3, CURB, 0xd2c8b4, KIND.stone, 1, 1); q(2.3, CURB, 2.3, -2.5, 0x9a958c, KIND.stone, 1, 1); continue; }
         // the verge; the land beyond it is one height field (ground() above)
-        q(0, CURB, VERGE, CURB - 0.04, groundC, 1, 1, 1);
-      }
-      // the line down the middle of plain roads
-      if ((a.surf === SURF.asphalt || a.surf === SURF.wet) && Math.floor(i / 2) % 3 === 0 && a.hw < 7) {
-        const A = [a.x - a.rx * 0.09, a.y + 0.02, a.z - a.rz * 0.09], Bq = [a.x + a.rx * 0.09, a.y + 0.02, a.z + a.rz * 0.09];
-        const C = [b.x + b.rx * 0.09, b.y + 0.02, b.z + b.rz * 0.09], D = [b.x - b.rx * 0.09, b.y + 0.02, b.z - b.rz * 0.09];
-        m.quad(A, Bq, C, D, isNight ? 0xc9ceea : 0xf5f3ee);
+        q(0, CURB, VERGE, CURB - 0.04, groundC, KIND.land, 1, 1);
       }
     }
 
@@ -389,14 +410,26 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     if (ci === 0 && !lazy) { const p = at(Math.round(9 / track.ds)); B.push({ x: p.x, y: p.y, z: p.z, ry: p.h + Math.PI }); P.startArch(B, p.hw, p.walk); B.pop(); }
 
     // ---- houses, trees and street furniture along both sides
-    for (const side of [-1, 1]) yield* scenery(B, r, i0, i1, side, theme);
+    for (const side of [-1, 1]) yield* scenery(B, r, i0, i1, side, theme, block);
 
-    for (const k of ["matte", "gloss", "metal", "glass", "glow", "light"]) {
+    // ---- washing, pennants and bulbs from house to house, well above every rider and tower
+    {
+      const name = THEMES[theme], kinds = { oldtown: ["washing", "washing", "pennants"], market: ["pennants", "bulbs", "washing"], night: ["bulbs"], beach: ["bulbs", "pennants"], harbour: ["pennants"] }[name], lr = rng(seed * 71 + ci * 29 + 5);
+      if (kinds) for (let sm = s0 + 6 + lr() * 10; sm < s1 - 4; sm += 17 + lr() * 16) {
+        const p = at(Math.round(sm / track.ds)); if (p.hw > 7 || SEA_THEMES.has(theme) || Math.abs(p.k) > 0.03) continue;
+        if (track.feats.some((f) => f.t === "gate" && Math.abs(f.s - sm) < 7)) continue;
+        B.push({ x: p.x, y: p.y, z: p.z, ry: p.h + Math.PI }); P.overStreet(B, lr, (p.hw + p.walk) * 2 + 0.9, lr.range(8.2, 9.4), lr.pick(kinds)); B.pop();
+      }
+    }
+
+    for (const k of ["matte", "gloss", "metal", "glass", "glow", "light", "fine"]) {
       const b = B[k];
       if (!b || b.empty) continue;
-      const mesh = new THREE.Mesh(b.build(), k === "light" ? lightMat : mats[k]);
+      const mesh = new THREE.Mesh(b.build(), k === "light" ? lightMat : k === "fine" ? mats.matte : mats[k]);
       mesh.castShadow = k === "matte" || k === "gloss" || k === "metal";
-      mesh.receiveShadow = k === "matte";
+      mesh.receiveShadow = k === "matte" || k === "fine";
+      if (k === "matte") mesh.customDepthMaterial = mats.depth;
+      if (k === "fine") g.userData.fine = mesh;
       if (k === "glass" || k === "light") mesh.renderOrder = 1;
       g.add(mesh);
       yield;
@@ -404,9 +437,9 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     group.add(g);
     return g;
   }
-  const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: true, toneMapped: false });
+  const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true, depthWrite: false, fog: true, toneMapped: false });
 
-  function* scenery(B, r, i0, i1, side, theme) {
+  function* scenery(B, r, i0, i1, side, theme, block) {
     const name = THEMES[theme];
     const dens = Q.scenery;
     const sea = SEA_THEMES.has(theme) && side === 1;
@@ -450,10 +483,13 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
           house(B, { theme: name, w: wFit + 0.05, d, floors, r });
           B.pop();
           // small things in front of it
-          if (name === "market" && r.chance(0.7 * dens)) { B.push({ ...put(sp.hw + 1.4 - sp.hw + p.hw, undefined), x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.75), z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.75), y: sp.y + CURB, ry: sp.h + side * Math.PI / 2 }); P.stall(B, r); B.pop(); }
+          const nBlock = block.length, inWay = () => block.push({ s: s + w / 2, side }), front = (o, along = 0) => ({ x: sp.x + sp.rx * side * (sp.hw + sp.walk - o) + sp.fx * along, y: sp.y + CURB, z: sp.z + sp.rz * side * (sp.hw + sp.walk - o) + sp.fz * along, ry: sp.h + side * Math.PI / 2 });
+          if (name === "market" && r.chance(0.7 * dens)) { B.push(front(0.62)); P.stall(B, r); B.pop(); inWay(); }
           else if (name === "site" && r.chance(0.5 * dens)) { B.push({ x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.7), y: sp.y + CURB, z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.7), ry: sp.h + side * Math.PI / 2 }); r.chance(0.5) ? P.cones(B, r) : P.barrier(B, r); B.pop(); }
           else if (name === "docks" && r.chance(0.4 * dens)) { B.push({ x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.8), y: sp.y + CURB, z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.8), ry: sp.h + side * Math.PI / 2 + r.range(-0.3, 0.3) }); r.chance(0.5) ? P.barrel(B) : P.crates(B, r); B.pop(); }
-          else if (r.chance(0.25 * dens) && name !== "night" && name !== "site" && name !== "docks") { B.push({ x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.7), y: sp.y + CURB, z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.7), ry: sp.h + side * Math.PI / 2 }); r.pick([P.planter, P.bench, P.mailbox, P.cafe, P.bin])(B, r); B.pop(); }
+          else if (r.chance(0.25 * dens) && name !== "night" && name !== "site" && name !== "docks") { B.push({ x: sp.x + sp.rx * side * (sp.hw + sp.walk - 0.7), y: sp.y + CURB, z: sp.z + sp.rz * side * (sp.hw + sp.walk - 0.7), ry: sp.h + side * Math.PI / 2 }); r.pick([P.planter, P.bench, P.mailbox, P.cafe, P.bin])(B, r); B.pop(); inWay(); }
+          if (name !== "site" && name !== "docks" && name !== "park" && nBlock === block.length && r.chance(0.42 * dens)) { B.push({ ...front(0.38, r.range(-w * 0.3, w * 0.3)) }); P.parked(B, r); B.pop(); inWay(); }
+          if (name === "hills" || name === "beach" || name === "park") for (let i = 0; i < 5; i++) { const f = front(-0.35 - r() * 0.3, r.range(-w * 0.5, w * 0.5)); P.tuft(B, r, f.x, f.y - 0.05, f.z, 1.1, name === "beach" ? 0xb4b468 : 0x86b04a); }
           s += w + (name === "hills" ? r.range(3, 9) : r.chance(0.12) ? r.range(2.5, 4.5) : 0.15);
           continue;
         }
@@ -474,6 +510,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
         else P.rock(B, r, r.range(0.6, 1.3));
         B.pop();
       }
+      if (name === "park" || name === "hills" || name === "beach") for (let i = 0, n = name === "beach" ? 3 : 9; i < n; i++) { const d = e + 0.3 + r() * r() * 9, a = r.range(-3, 3), x = p.x + p.rx * side * d + p.fx * a, z = p.z + p.rz * side * d + p.fz * a; if (!roadClear(x, z, 0.1)) continue; if (i % 4 === 3 && name !== "beach") { B.push({ x, y: p.y + CURB - 0.06, z }); P.flowers(B, r, 3, 0.5); B.pop(); } else P.tuft(B, r, x, p.y + CURB - 0.06, z, r.range(0.8, 1.5), name === "beach" ? 0xb4b468 : r.pick([0x7fae48, 0x8cb44c, 0x74a444])); }
       if (name === "park" && r.chance(0.3 * dens)) { const t = tryPut(e + 1.3, 1); if (t) { B.push(t); P.bench(B, r); B.pop(); } }
       if (name === "park" && r.chance(0.25)) { const t = tryPut(e + 1.6, 2.2); if (t) { B.push({ ...t, ry: p.h }); P.hedge(B, r.range(3, 5)); B.pop(); } }
       s += r.range(4.5, 8) / (name === "park" || name === "hills" ? 1 : 0.8);
@@ -497,15 +534,25 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     else { B.matte.add(G.box(1.3, 0.9, 1.1, 0.12, 2), 0xfffaf0, { x: -0.5, y: 1.35, ao: 0.15 }); B.matte.add(G.box(1.5, 0.1, 1.3, 0.04), c, { x: -0.5, y: 1.85, ao: 0 }); }
   }
 
+  const life = createLife({ eng, track, chunks, seed });
+  group.add(life.group);
   let waterY = 1e9, lastT = 0, job = null;
   const finishJob = () => { if (!job) return; for (;;) { const r = job.it.next(); if (r.done) { chunks[job.ci] = r.value; break; } } job = null; };
   // seconds since the last update, from the clock (update() is given no time step)
   const dtOf = () => { const t = performance.now() / 1000, d = lastT ? Math.min(0.1, t - lastT) : 0; lastT = t; return d; };
   const world = {
-    group, baseY, base, chunks,
+    group, baseY, base, chunks, life,
     /** Keeps the pieces near the rider built (and, in the endless shift, removes those far behind). */
     update(s, cam) {
       base.position.x = cam.x; base.position.z = cam.z;
+      life.update(s);
+      // window bars, pots and other small things only where they can be seen
+      for (let i = 0, a = (s - 30) / CHUNK - 1, b = (s + Q.near) / CHUNK; i < chunks.length; i++) {
+        const ch = chunks[i]; if (!ch) continue;
+        if (ch.userData.fine) ch.userData.fine.visible = i >= a && i <= b;
+        const gap = Math.max(0, i * CHUNK - s, s - (i + 1) * CHUNK - 12), tier = gap > Q.reach[0] ? 0 : gap > Q.reach[1] ? 1 : gap > Q.reach[2] ? 2 : 3;
+        if (ch.userData.tier !== tier) { ch.userData.tier = tier; for (const m of ch.children) { const e = m.geometry?.userData.ends; if (e && m !== ch.userData.fine) { m.geometry.setDrawRange(0, e[tier]); m.visible = e[tier] > 0; } } }
+      }
       if (!lazy) return;
       const c = Math.floor(s / CHUNK);
       // the endless shift climbs and dips: the sea keeps a metre below the lowest road in sight
@@ -552,6 +599,7 @@ export function createWorld({ eng, mats, track, seed = 1, lazy = false }) {
     progress() { const n = lazy ? Math.min(nChunks, 8) : nChunks; let c = 0; for (let i = 0; i < n; i++) if (chunks[i]) c++; return c / n; },
     dispose() {
       job = null;
+      life.dispose();
       for (const c of chunks) if (c) disposeGroup(c);
       group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
       baseMat.dispose();

@@ -18,8 +18,10 @@ Play it on Toki: https://overloaded.playtoki.app/
 - **Daily route**: the same route and twist for everyone, new at 00:00 UTC (from 22 December 2026
   it also picks the three newer districts).
 - **Race friends**: rooms with a 4-letter code, up to 8 couriers, bump into each other's stacks.
+- **Wardrobe**: skin, eyes, face, hair, hair colour and clothes are free for everyone; jersey
+  colours and hats are bought with coins. The dice puts together a courier at random.
 - **Garage and parcel book**: nine bikes, parts that change how a bike rides (grippy or chunky
-  tyres, bungee cords, a sprung fork), paint, jerseys, hats and bells; 27 kinds of parcels.
+  tyres, bungee cords, a sprung fork), paint and bells; 27 kinds of parcels.
 
 ## Controls
 
@@ -39,6 +41,10 @@ Only in development, the address takes extra settings: `?q=low|medium|high` fixe
 quality, `?go=route:oldtown` starts a ride, `?bot` lets the computer steer, `?turbo=4` runs several
 steps per picture (for slow test machines), `?relay=ws://localhost:8787` uses a local relay.
 `dev/play.cjs` and `dev/race.cjs` drive the game in a headless browser for screenshots.
+`dev/gallery.html` shows single things in the game's light: `?what=world&route=market`,
+`?what=props&set=houses`, `?what=cast` (couriers), `?ids=cake,tv` (parcels); with `&still` it draws
+only when `__frame({ s: 60, turn: 2.7, back: 4 })` asks for a picture. `dev/logo.html` draws the logo and
+`dev/thumbs.html` the little pictures of every item.
 
 `tests/tune*.mjs` print how computer riders do on each route (`node tests/tune2.mjs`), for
 balancing. `PORT=5113 node dev/play.cjs …` and `PORT=… ROUTE=docks node dev/race.cjs` use another
@@ -49,24 +55,37 @@ dev server port and route.
 - `src/sim/`: the ride itself, without any drawing: the road (`track.js`), the bike (`bike.js`),
   the tower of parcels (`stack.js`, a balanced broom that sways late) and one ride (`run.js`).
 - `src/data/`: routes (and the first ride, `firstTrack`), the daily route and the endless road,
-  parcels (a parcel's `home` is the district where it turns up from the start), bikes, parts
+  parcels (a parcel's `home` is the district where it turns up from the start), bikes, the courier's
+  looks (`packLook` squeezes the new ones into the bell's word, so the relay and older games need
+  no change: only add to the ends of those lists), parts
   (`rideStats` adds a bike's and its parts' perks: `loose`, `accel`, `grip`, `wet`, `soft`, see
   `sim/bike.js`) and the shop. A track stores its theme as a number: only add themes at the end of
   `THEMES`. New routes need an `after` (the route whose bronze opens them).
-- `src/render/`: Three.js: the toy city built from code (houses, props, parcels, the courier),
-  lighting, shadows and the picture's finish (`engine.js`).
+- `src/render/`: Three.js, meant to look like an animated film. Everything is built from code.
+  - `builder.js`: shapes with colours baked in; a corner also carries what it is made of (`KIND`)
+    and how far it sways. A piece of the world sorts its parts by size, so small ones are left out
+    far away (`tiers`, `reach`).
+  - `film.js`: one shader paints plaster, brick, tiles, planks, leaves, cloth and windows with rooms
+    behind them, and the road (`ROAD`), from numbers; there are no picture files. `LOW_*` are the
+    light versions for weaker devices.
+  - `engine.js`: light, sky, sea and weather of each district (`LOOKS`) and the three picture levels
+    (`QUALITY`); `post.js`: the finish at "high" (bloom, soft shade in corners, wet mirrors, focus).
+  - `houses.js`, `props.js`, `parcelModels.js`, `riderBody/Head/Bikes.js`: the models; `life.js`:
+    passers-by, birds, smoke and leaves; `rideView.js`: things on the road, streaks, confetti.
 - `src/game/`: a ride on screen (`session.js`), sound and music, saves, controls, texts (English
   and German), Toki, and how often a picture is drawn (`pace.js`): menus and the results card 30
   a second, a ride at the screen's rate but at most 60 on phones, a paused ride not at all, and
   **Battery saver** (settings) 30 everywhere at the "Fast" picture (the picture choice is locked
   meanwhile). The ride itself always steps at a fixed 60 a second (`DT` in `sim/run.js`), so the
   drawing rate never changes what happens, also in races.
-- Start-up: `index.html` already holds the loading box; the fonts load while the first five
+- Start-up: `index.html` already shows the logo; the fonts load while the first five
   pieces of the district are built (the menu camera never sees further), the shaders are handed
   to the driver early (`eng.warm`), the rest of the district is built a few milliseconds at a time
   on the title (`world.buildSome`), and the parcel pictures (`ui/thumbs.js`) are made after the
   title is up, never during a ride.
-- `src/ui/`: menus, HUD and results, plain DOM and CSS.
+- `src/ui/`: menus, HUD and results, plain DOM and CSS, in the style of a courier's post bag.
+  `thumbs.js` draws the pictures of parcels, bikes and looks when a screen asks for them; the
+  postcards in `public/ui/` were photographed in the game.
 - `src/net/` and `relay/`: online races. The relay is a Cloudflare Worker with one Durable Object
   per room (`relay/README.md`). Games from 2.0 connect with `&f=2`; a room only rides the newer
   routes while every game in it sent that, and an older game can't join a room set to one.

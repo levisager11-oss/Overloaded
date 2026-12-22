@@ -16,18 +16,22 @@ export function kc(key, make) {
   return g;
 }
 
-/** A builder where every part belongs to one bone: bone(i) before adding its parts. */
+/**
+ * A builder where every part belongs to one bone: bone(i) before adding its parts. bone(i, j, y0, y1): the
+ * parts go over softly from bone i to bone j between those heights (sleeves and legs that really bend).
+ */
 export class SkinBuilder extends Builder {
   constructor() { super(); this.marks = []; }
-  bone(i) { this.marks.push(this.count, i); return this; }
+  bone(i, j = -1, y0 = 0, y1 = 1) { this.marks.push([this.count, i, j, y0, y1]); return this; }
   buildSkinned() {
-    const g = this.build(), n = this.count;
-    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
-    const mk = this.marks;
-    for (let k = 0; k < mk.length; k += 2) {
-      const end = k + 2 < mk.length ? mk[k + 2] : n, b = mk[k + 1];
-      for (let v = mk[k]; v < end; v++) { si[v * 4] = b; sw[v * 4] = 1; }
-    }
+    const g = this.build(), n = this.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), mk = this.marks;
+    mk.forEach(([from, i, j, y0, y1], k) => {
+      const end = k + 1 < mk.length ? mk[k + 1][0] : n;
+      for (let v = from; v < end; v++) {
+        let w = 0; if (j >= 0) { w = Math.min(1, Math.max(0, (this.pos[v * 3 + 1] - y0) / (y1 - y0))); w = w * w * (3 - 2 * w); }
+        si[v * 4] = i; sw[v * 4] = 1 - w; if (j >= 0) { si[v * 4 + 1] = j; sw[v * 4 + 1] = w; }
+      }
+    });
     g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4));
     g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(sw, 4));
     return g;
@@ -160,3 +164,36 @@ export function bend(a, b, l1, l2, pole, out) {
 
 /** Eases a value towards a target: rate per second. */
 export const ease = (a, b, rate, dt) => b + (a - b) * Math.exp(-rate * dt);
+
+const _t = new THREE.Vector3(), _nn = new THREE.Vector3(), _bb = new THREE.Vector3(), _q = new THREE.Vector3();
+/**
+ * A soft strand along points: hair, brows, lips, fingers. w(t), h(t): half width and half height along
+ * the way (0..1); out(p): which way is "up" there (default: away from the origin).
+ */
+export function strand(pts, w, h, { seg = 12, rs = 8, out = null, closed = false } = {}) {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => (p.isVector3 ? p : new THREE.Vector3(...p))), closed), W = typeof w === "function" ? w : () => w, H = typeof h === "function" ? h : () => h;
+  const pos = [], nor = [], idx = [];
+  for (let i = 0; i <= seg; i++) {
+    const t = i / seg; curve.getPoint(t, _q); curve.getTangent(t, _t);
+    if (out) _nn.copy(out(_q)); else _nn.copy(_q);
+    _nn.addScaledVector(_t, -_nn.dot(_t)).normalize(); _bb.crossVectors(_t, _nn);
+    const a = Math.max(1e-4, W(t)), b = Math.max(1e-4, H(t));
+    for (let j = 0; j < rs; j++) {
+      const u = (j / rs) * Math.PI * 2, c = Math.cos(u), s = Math.sin(u);
+      pos.push(_q.x + _bb.x * c * a + _nn.x * s * b, _q.y + _bb.y * c * a + _nn.y * s * b, _q.z + _bb.z * c * a + _nn.z * s * b);
+      const nx = _bb.x * c / a + _nn.x * s / b, ny = _bb.y * c / a + _nn.y * s / b, nz = _bb.z * c / a + _nn.z * s / b, l = Math.hypot(nx, ny, nz) || 1; nor.push(nx / l, ny / l, nz / l);
+      if (i < seg) { const j2 = (j + 1) % rs, p = i * rs; idx.push(p + j, p + j2, p + rs + j, p + j2, p + rs + j2, p + rs + j); }
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx); g.computeBoundingBox();
+  return g;
+}
+/** A body from cross-sections along z: rings [{ z, w (half width), y0, y1 }], flat below, round above. For shoes. */
+export const loft = (key, rings, rs = 14, pow = 0.8) => kc(`lo${key},${rs}`, () => {
+  const pos = [], idx = [], n = rings.length;
+  rings.forEach((r) => { for (let j = 0; j < rs; j++) { const u = (j / rs) * Math.PI * 2, c = Math.cos(u), s = Math.sin(u), f = (v) => Math.sign(v) * Math.abs(v) ** pow, m = (r.y0 + r.y1) / 2; pos.push(f(c) * r.w, m + f(s) * (r.y1 - r.y0) / 2, r.z); } });
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < rs; j++) { const j2 = (j + 1) % rs, p = i * rs; idx.push(p + j, p + j2, p + rs + j, p + j2, p + rs + j2, p + rs + j); }
+  for (const [i, turn] of [[0, 1], [n - 1, 0]]) { const c = pos.length / 3, r = rings[i]; pos.push(0, (r.y0 + r.y1) / 2, r.z); for (let j = 0; j < rs; j++) { const a = i * rs + j, b = i * rs + ((j + 1) % rs); if (turn) idx.push(c, b, a); else idx.push(c, a, b); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+});

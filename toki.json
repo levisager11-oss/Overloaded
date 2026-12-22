@@ -1,18 +1,22 @@
 {
   "title": "Overloaded",
   "slug": "overloaded",
-  "description": "Ride a bike courier through a bright toy city with a wobbly tower of parcels on your back. Every pickup makes it taller and shakier: lean gently into corners, duck under bridges and deliver before it tips. Nine districts with medals, from rainy docks to a beach boardwalk, an endless shift, a daily route and races with up to 8 friends.",
-  "description_de": "Fahr als Fahrradkurier durch eine bunte Spielzeugstadt, mit einem wackligen Paketturm auf dem Rücken. Jedes Paket macht ihn höher und wackliger: Leg dich sanft in die Kurven, duck dich unter Brücken durch und liefere ab, bevor er kippt. Neun Viertel mit Medaillen, von nassen Docks bis zur Strandpromenade, eine Endlosschicht, eine Tagesroute und Rennen mit bis zu 8 Freunden.",
+  "description": "Ride a bike courier through a sunny animated city with a wobbly tower of parcels on your back. Choose your face, hair and jacket, then off you go. Every pickup makes it taller and shakier: lean gently into corners, duck under bridges and deliver before it tips. Nine districts with medals, from rainy docks to a beach boardwalk, an endless shift, a daily route and races with up to 8 friends.",
+  "description_de": "Fahr als Fahrradkurier durch eine sonnige Trickfilmstadt, mit einem wackligen Paketturm auf dem Rücken. Wähl Gesicht, Frisur und Jacke, dann geht es los. Jedes Paket macht ihn höher und wackliger: Leg dich sanft in die Kurven, duck dich unter Brücken durch und liefere ab, bevor er kippt. Neun Viertel mit Medaillen, von nassen Docks bis zur Strandpromenade, eine Endlosschicht, eine Tagesroute und Rennen mit bis zu 8 Freunden.",
   "controls": "Arrow keys or A/D to steer, Up/W/Shift to duck, Down/S/Space to brake, B to ring the bell. On a phone: drag on the left to steer, buttons on the right to brake and duck.",
   "controls_de": "Pfeiltasten oder A/D zum Lenken, Hoch/W/Shift zum Ducken, Runter/S/Leertaste zum Bremsen, B für die Klingel. Auf dem Handy: links ziehen zum Lenken, rechts die Knöpfe zum Bremsen und Ducken.",
   "category": "racing",
   "engine": "Three.js",
-  "version": "2.0.2",
-  "update_title": "Faster and smoother on phones",
+  "version": "3.0.0",
+  "update_title": "A whole new look",
   "notes": [
-    "Starts quicker and runs calmer on phones: menus and the pause screen use far less battery",
-    "New in the settings: Battery saver, for long rides on a phone (30 frames a second, less detail)",
-    "In Toki's small window every button now fits, and the results always show their buttons"
+    "The city looks like an animated film now: crooked old houses, shops full of goods, washing lines, cats, and people who stroll, chat and wave as you pass",
+    "Every district has its own light, from a warm morning in the Old Town to neon signs mirrored in wet streets on the Night Shift",
+    "New wardrobe: choose your courier's face, eyes, hair and clothes, all free. The dice surprises you",
+    "All 27 parcels, nine bikes and the courier are new, and the courier grins, cheers and hangs their head",
+    "New menus like a courier's post bag: routes are postcards, results come on a delivery slip",
+    "Confetti at the finish, a camera that leans into bends, and a phone that buzzes along (you can switch it off)",
+    "Rides, points and medals work exactly as before, and weaker phones get a lighter picture by themselves"
   ],
   "cover_image": "cover.jpg",
   "screenshots": [

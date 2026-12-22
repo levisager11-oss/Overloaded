@@ -1,9 +1,9 @@
 // Overloaded: the conductor. It owns the picture loop and decides what is on screen:
 // the menu with the courier waiting at the start line, a ride, or the results.
-import "@fontsource/baloo-2/latin-500.css";
-import "@fontsource/baloo-2/latin-600.css";
-import "@fontsource/baloo-2/latin-700.css";
-import "@fontsource/baloo-2/latin-800.css";
+import "@fontsource/bagel-fat-one/latin-400.css";
+import "@fontsource/barlow-semi-condensed/latin-500.css";
+import "@fontsource/barlow-semi-condensed/latin-600.css";
+import "@fontsource/barlow-semi-condensed/latin-700.css";
 import "./ui/ui.css";
 import { Vector3 } from "three";
 import { createEngine, createMaterials } from "./render/engine.js";
@@ -13,7 +13,7 @@ import { createStackView } from "./render/rideView.js";
 import { createSession } from "./game/session.js";
 import { ROUTES, THEMES, routeById, routeTrack, dailyPlan, dailyTrack, endlessTrack, firstTrack, FIRST_STEPS } from "./data/routes.js";
 import { PARCELS, PARCEL_IDS, SILLY, homeParcels } from "./data/parcels.js";
-import { BIKE_IDS, PARTS } from "./data/bikes.js";
+import { BIKE_IDS, PARTS, packLook } from "./data/bikes.js";
 import { worldAt } from "./sim/track.js";
 import { finish as finishRun } from "./sim/run.js";
 import { placeBike } from "./sim/bike.js";
@@ -50,7 +50,7 @@ const FIRST_LISTS = new Set(["oldtown", "market", "park", "harbour", "hills", "n
 
 // ------------------------------------------------------------------ picture quality
 // the fonts are fetched while the city is built (they are needed for the title, not before)
-const fontsReady = Promise.all(["500", "600", "700", "800"].map((w) => document.fonts?.load(`${w} 1em "Baloo 2"`))).catch(() => {});
+const fontsReady = Promise.all(['1em "Bagel Fat One"', ...["500", "600", "700"].map((w) => `${w} 1em "Barlow Semi Condensed"`)].map((f) => document.fonts?.load(f))).catch(() => {});
 function guessQuality() {
   const phone = matchMedia("(pointer: coarse)").matches, mem = navigator.deviceMemory || 8, cores = navigator.hardwareConcurrency || 8;
   if (phone) return mem <= 3 || cores <= 4 ? "low" : "medium";
@@ -78,7 +78,7 @@ const G = {
   race: null,               // { others: Map(id → { n, name }), ends, results, sendT, bumpT: Map }
   frames: 0, frameT: 0,
 };
-const menu = { rider: null, sv: null, fake: null, look: null, t: 0, focus: "title", dist: 8, up: 2.4, lookY: 2, sx: 0, sy: 0, ang: 0.4, P: {} };
+const menu = { rider: null, sv: null, fake: null, look: null, t: 0, focus: "title", dist: 8, up: 2.4, lookY: 2, sx: 0, sy: 0, ang: 0.4, joy: 0, P: {} };
 
 // ------------------------------------------------------------------ the world
 /** Pieces of the district (40 m each) built before the title shows; the rest follow in the background. */
@@ -87,6 +87,7 @@ function setWorld(key, makeTrack, lazy = false) {
   if (G.worldKey === key && G.world) return;
   dropWorld();
   G.track = makeTrack();
+  setTheme(THEMES[G.track.theme[0]] ?? "oldtown");   // smoke and sea take their colours from the light
   G.world = createWorld({ eng, mats, track: G.track, seed: hashStr(key.split("#")[0]) % 9973 + 1, lazy });
   eng.scene.add(G.world.group);
   G.worldKey = key;
@@ -137,8 +138,10 @@ async function wipeOut() {
 const app = {};
 const { S, refreshCoins } = createScreens(app);
 const hud = createHud(app);
-const MENU_SCREENS = new Set(["title", "routes", "endless", "daily", "garage", "book", "settings", "online"]);
+const MENU_SCREENS = new Set(["title", "routes", "endless", "daily", "garage", "wardrobe", "book", "settings", "online"]);
 
+/** Screens that place the menu's camera themselves. */
+const OWN_FOCUS = new Set(["garage", "wardrobe", "routes"]);
 function nav(name, props = {}, still = false) {
   G.screen = { name, props };
   ui.textContent = "";
@@ -146,7 +149,7 @@ function nav(name, props = {}, still = false) {
   const page = S[name](props);
   if (still) page.classList.add("still");
   ui.append(page);
-  if (G.scene === "menu" && name !== "garage") menu.focus = name === "title" ? "title" : "back";
+  if (G.scene === "menu" && !OWN_FOCUS.has(name)) menu.focus = name === "title" ? "title" : "back";
 }
 app.nav = (name, props, still) => {
   if (G.busy) return;
@@ -193,6 +196,7 @@ async function backgroundBuild() {
   G.building = true;
   const w = G.world;
   await buildWorld(Math.min(1, MENU_CHUNKS / w.chunks.length));
+  if (G.world === w) menuSeen();
   while (G.scene === "menu" && G.world === w && w.progress() < 1) {
     await wait(60);
     if (G.scene !== "menu" || G.world !== w || G.busy) break;
@@ -201,10 +205,15 @@ async function backgroundBuild() {
   G.building = false;
   if (G.scene === "menu" && G.world !== w && G.world) backgroundBuild();
 }
-let routeTimer = 0;
-function menuRoute(id) {
-  clearTimeout(routeTimer);
-  if (G.scene !== "menu" || G.worldKey === `route:${id}`) return;
+let routeTimer = 0, onSeen = null;
+/** Tells the routes screen that the district it asked for stands (its photo can go). */
+function menuSeen() { const f = onSeen; onSeen = null; if (f) requestAnimationFrame(() => requestAnimationFrame(f)); }
+/** Moves the menu to another district. seen(): called once it can be looked at. id null: stay where we are. */
+function menuRoute(id, seen) {
+  clearTimeout(routeTimer); onSeen = null;
+  if (G.scene !== "menu" || !id) return;
+  onSeen = seen;
+  if (G.worldKey === `route:${id}`) { if (G.world.progress() >= Math.min(1, MENU_CHUNKS / G.world.chunks.length)) menuSeen(); return; }
   routeTimer = setTimeout(() => {
     if (G.scene !== "menu" || G.busy) return;
     setWorld(`route:${id}`, () => routeTrack(id));
@@ -213,11 +222,15 @@ function menuRoute(id) {
     backgroundBuild();
   }, 380);
 }
+// Where the camera stands for each screen. fov (landscape, portrait) is 46 and 62 unless a screen says otherwise.
 const FOCUS = {
   //        distance (landscape, portrait), height, look height, picture shift x / y (landscape), (portrait)
-  title:  { d: [7.6, 10.4], up: 2.3, ly: 2.2, sh: [0, 0.03], shP: [0, -0.07], a: 0.3, sway: 0.34 },
-  back:   { d: [9.5, 12], up: 2.8, ly: 2.2, sh: [0, 0], shP: [0, 0], a: 0.2, sway: 0.3 },
-  garage: { d: [6.6, 8.6], up: 1.9, ly: 1.75, sh: [0.22, 0], shP: [0, 0.2], a: 0.75, sway: 0.28 },
+  title:  { d: [7.4, 10.6], up: 1.7, ly: 2.05, sh: [-0.09, 0.13], shP: [0, 0.03], a: 0.42, sway: 0.2, cards: true },
+  back:   { d: [9.5, 12], up: 2.8, ly: 2.2, sh: [0, 0], shP: [0, 0.24], a: 0.2, sway: 0.3 },
+  routes: { d: [10.5, 13], up: 2.2, ly: 3.1, sh: [-0.12, 0.1], shP: [0, 0.12], a: 0.36, sway: 0.16, cards: true },
+  garage: { d: [6.4, 9.4], up: 1.5, ly: 1.25, sh: [0.2, 0.02], shP: [0, 0.23], a: 0.85, sway: 0.22 },
+  body:   { d: [4.1, 6.2], up: 1.75, ly: 1.42, sh: [0.2, 0], shP: [0, 0.23], a: 0.5, sway: 0.2 },
+  face:   { d: [2.5, 3.7], up: 1.86, ly: 1.74, sh: [0.2, 0], shP: [0, 0.22], a: 0.42, sway: 0.16 },
 };
 function menuFrame(dt) {
   const m = menu, f = FOCUS[m.focus] ?? FOCUS.title, pt = eng.portrait ? 1 : 0;
@@ -225,7 +238,8 @@ function menuFrame(dt) {
   m.t += dt;
   worldAt(G.track, MENU_S, 0, m.P);
   const P = m.P;
-  m.rider.pose({ x: P.x, y: P.y, z: P.z, h: P.h, lean: Math.sin(m.t * 0.9) * 0.02, steer: Math.sin(m.t * 0.6) * 0.25, pedal: Math.sin(m.t * 1.4) * 0.5, wheel: 0, duck: 0, v: 0, down: 0, fallSide: 1 }, dt);
+  m.rider.pose({ x: P.x, y: P.y, z: P.z, h: P.h, lean: Math.sin(m.t * 0.9) * 0.02, steer: Math.sin(m.t * 0.6) * 0.25, pedal: Math.sin(m.t * 1.4) * 0.5, wheel: 0, duck: 0, v: 0, down: 0, fallSide: 1, joy: m.joy, cheer: m.joy > 0.8 && m.focus !== "face" ? 1 : 0, gaze: 0 }, dt);
+  m.joy = Math.max(m.focus === "title" ? 0.25 : 0, m.joy - dt * 0.42);
   m.fake.roll = Math.sin(m.t * 1.25) * 0.085 + Math.sin(m.t * 0.53) * 0.04;
   m.fake.pitch = Math.sin(m.t * 0.8 + 1) * 0.035;
   m.fake.flex = Math.sin(m.t * 2.1) * 0.05;
@@ -233,7 +247,9 @@ function menuFrame(dt) {
   const k = 1 - Math.exp(-3.2 * dt);
   m.dist += (f.d[pt] - m.dist) * k; m.up += (f.up - m.up) * k; m.lookY += (f.ly - m.lookY) * k;
   const sh = pt ? f.shP : f.sh;
-  m.sx += (sh[0] - m.sx) * k; m.sy += (sh[1] - m.sy) * k;
+  // the cards at the bottom take a larger part of a tablet held upright than of a phone
+  const lift = pt && f.cards ? clamp((eng.w / eng.h - 0.5) * 4, 0, 1) * 0.13 : 0;
+  m.sx += (sh[0] - lift - m.sx) * k; m.sy += (sh[1] + lift - m.sy) * k;
   const want = f.a + Math.sin(m.t * 0.13) * f.sway;
   m.ang += (want - m.ang) * k;
   const a = P.h + m.ang;
@@ -243,13 +259,14 @@ function menuFrame(dt) {
   if (eng.camera.fov !== fov) { eng.camera.fov = fov; eng.camera.updateProjectionMatrix(); }
   if (Math.abs(m.sx) > 0.002 || Math.abs(m.sy) > 0.002) eng.camera.setViewOffset(eng.w, eng.h, m.sx * eng.w, m.sy * eng.h, eng.w, eng.h);
   else if (eng.camera.view?.enabled) eng.camera.clearViewOffset();
-  eng.focusY = 0.45;
   G.world?.update(MENU_S, eng.camera.position);
   eng.follow(P.x, P.y, P.z);
 }
 app.menuLook = (look, parts) => { if (G.scene === "menu") menuRider(look, parts); };
 app.menuFocus = (f) => { menu.focus = f; };
-app.menuRoute = (id, open) => { if (open) menuRoute(id); };
+app.menuRoute = (id, seen) => menuRoute(id, seen);
+/** The courier is pleased (something new to wear): a grin, from 0.8 up a fist in the air as well. */
+app.menuJoy = (k) => { menu.joy = Math.max(menu.joy, k); };
 
 // ------------------------------------------------------------------ a ride
 const GRID = [[-1.2, 6], [1.2, 6], [-3.4, 6], [3.4, 6], [-1.2, 2.6], [1.2, 2.6], [-3.4, 2.6], [3.4, 2.6]];
@@ -372,7 +389,7 @@ function rideFrame(dt, now) {
   }
   if (G.done) {
     G.done += dt;
-    const delay = ses.run.result.why === "delivered" ? 2.7 : 1.6;
+    const delay = ses.run.result.why === "delivered" ? 3 : 1.8;   // time for the finish to be seen
     if (!G.shown && G.done > delay && (!race || race.results || !app.net.on || G.done > 45)) showResults();
   }
   // "auto" picture quality steps down when the phone can't keep up
@@ -545,7 +562,7 @@ app.setName = (v) => { v = String(v || "").trim().slice(0, 14); if (v && v !== t
 
 // ------------------------------------------------------------------ racing friends
 const net = createNet({
-  hello: () => ({ name: app.playerName(), look: save.data.look }),
+  hello: () => ({ name: app.playerName(), look: packLook(save.data.look) }),
   onRoom(room, err) {
     if (room) {
       toki.room(room.code);
