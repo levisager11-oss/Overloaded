@@ -7,16 +7,13 @@
   "controls_de": "Pfeiltasten oder A/D zum Lenken, Hoch/W/Shift zum Ducken, Runter/S/Leertaste zum Bremsen, B für die Klingel. Auf dem Handy: links ziehen zum Lenken, rechts die Knöpfe zum Bremsen und Ducken.",
   "category": "racing",
   "engine": "Three.js",
-  "version": "3.0.0",
-  "update_title": "A whole new look",
+  "version": "3.0.1",
+  "update_title": "Clearer cards, calmer markers",
   "notes": [
-    "The city looks like an animated film now: crooked old houses, shops full of goods, washing lines, cats, and people who stroll, chat and wave as you pass",
-    "Every district has its own light, from a warm morning in the Old Town to neon signs mirrored in wet streets on the Night Shift",
-    "New wardrobe: choose your courier's face, eyes, hair and clothes, all free. The dice surprises you",
-    "All 27 parcels, nine bikes and the courier are new, and the courier grins, cheers and hangs their head",
-    "New menus like a courier's post bag: routes are postcards, results come on a delivery slip",
-    "Confetti at the finish, a camera that leans into bends, and a phone that buzzes along (you can switch it off)",
-    "Rides, points and medals work exactly as before, and weaker phones get a lighter picture by themselves"
+    "The big ride button no longer covers a route's name and description on its postcard",
+    "The rings under parcels stay clean and calm from far away instead of breaking into dots",
+    "Wet streets mirror the houses clearly, without grain",
+    "Menus fit better on very small phones"
   ],
   "cover_image": "cover.jpg",
   "screenshots": [

@@ -280,9 +280,16 @@ export function createItems(scene, mats, run, shadows = true) {
   const mark = (inner, outer, open = 0) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     uniforms: { a: { value: new THREE.Color(inner) }, b: { value: new THREE.Color(outer) }, open: { value: open } },
     vertexShader: "varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    // seen from far away or flat along the road a pixel covers more than a line or a gap: then the lines are spread over the pixel
+    // and the dashes run together into one calm ring, instead of breaking up into bright dots
     fragmentShader: `uniform vec3 a, b; uniform float open; varying vec2 vP;
-      void main(){ float d = length(vP), an = atan(vP.y, vP.x) / 6.2832 * 9.0, f = abs(fract(an) - 0.5), w = 0.012;
-        float dash = smoothstep(0.075, 0.045, abs(d - 0.86) * (1.0 + open * 2.2)) * smoothstep(0.36, 0.33, f), thin = smoothstep(0.022, 0.008, abs(d - 0.68)) * 0.7, pool = smoothstep(1.3, 0.1, d) * 0.4 * (1.0 - open);
+      float line(float x, float w, float px){ return smoothstep(w + px, max(w - px, 0.0), abs(x)) * min(1.0, w * 2.2 / px); }
+      void main(){ float d = length(vP), an = atan(vP.y, vP.x) / 6.2832 * 9.0, f = abs(fract(an) - 0.5);
+        vec2 r = vP / max(d, 0.001), gx = dFdx(vP), gy = dFdy(vP);
+        float px = max(length(vec2(dot(gx, r), dot(gy, r))) * 0.8, 0.012), pa = length(vec2(dot(gx, vec2(-r.y, r.x)), dot(gy, vec2(-r.y, r.x)))) / 6.2832 * 9.0 / max(d, 0.2);
+        float far = smoothstep(0.05, 0.16, max(px, pa * 0.5));
+        float gaps = mix(smoothstep(0.35 + max(pa, 0.012), 0.35 - max(pa, 0.012), f), 0.62, far);
+        float dash = line((d - 0.86) * (1.0 + open * 2.2), 0.06, px) * gaps, thin = line(d - 0.68, 0.015, px) * 0.7 * (1.0 - far), pool = (1.0 - smoothstep(0.1, 1.25, d)) * mix(0.4, 0.5, far) * (1.0 - open);
         float o = max(max(dash, thin), pool) * (1.0 - open * open); if (o < 0.01) discard; gl_FragColor = vec4(mix(a, b, max(dash, thin)) * (1.0 + 0.5 * dash), o);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -291,7 +298,9 @@ export function createItems(scene, mats, run, shadows = true) {
   const beamOf = (color, k) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { tint: { value: new THREE.Color(color) }, time: { value: 0 } },
     vertexShader: "varying vec3 vP; varying vec3 vN, vV; void main(){ vP = position; vec4 m = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * vec3(normal.x, 0.0, normal.z); vV = -m.xyz; gl_Position = projectionMatrix * m; }",
     fragmentShader: `uniform vec3 tint; uniform float time; varying vec3 vP, vN, vV; void main(){ float h = vP.y / 2.6, f = abs(dot(normalize(vN), normalize(vV))), an = atan(vP.z, vP.x);
-      float ray = 0.65 + 0.35 * sin(an * 7.0 + time * 1.3) * sin(an * 3.0 - time * 0.9); gl_FragColor = vec4(tint, pow(1.0 - h, 1.7) * f * f * ray * ${k.toFixed(2)}); }` });
+      float far = smoothstep(16.0, 60.0, length(vV)), ray = mix(0.65 + 0.35 * sin(an * 7.0 + time * 1.3) * sin(an * 3.0 - time * 0.9), 0.65, far);
+      // it rises softly out of the pool of light and thins out before it reaches the parcel
+      gl_FragColor = vec4(tint, smoothstep(0.0, 0.16, h) * pow(1.0 - h, 2.2) * f * f * f * ray * ${k.toFixed(2)} * mix(1.0, 0.6, far)); }` });
   const beamMat = beamOf(0xffeec0, 0.34), goldBeam = beamOf(0xffc850, 0.6);
   const live = new Map();   // pick → view
   const debris = [];
